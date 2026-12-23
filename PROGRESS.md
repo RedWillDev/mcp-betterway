@@ -11,4 +11,5 @@
 - Phase 5 : Code Mode local opt-in, broker TypeScript, QuickJS/Wasm et conteneur Docker éphémère, limites, refus, approbations et annulation testés. 31 tests standard et 8 intégrations Docker.
 - Phase 5 fusionnée dans `main` avec CI réussie (PR #3), 39 tests, benchmark Code Mode et agrégation réelle Exa/Purili. Revue indépendante requise avant ouverture publique.
 - Phase 6 : dashboard opérateur local, politiques détaillées, santé, historique, métriques HTTP, estimations, recommandations, incidents, rétention et expiration des identifiants. Tests API et Chromium validés.
-- Charge locale de 1 000 appels réussis sur 1 000 outils, 36 tests standard, 1 test Chromium et 8 intégrations Docker. Résolution d'alias et classement FTS optimisés, résultats avant/après documentés. CI avant fusion.
+- Phase 6 fusionnée dans `main` avec CI réussie (PR #4), 45 tests et charge de 1 000 appels réussis sur 1 000 outils.
+- Release 1.0.0 locale : validation de schémas et transport durcis, image Docker minimale, audits npm/Gitleaks/Trivy/Semgrep, compatibilité SDK MCP historique/moderne et clients Codex, Hermes, OpenCode vérifiée. Audit documenté, Code Mode expérimental. Publication GitHub conditionnée à la CI du tag.

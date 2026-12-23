@@ -34,7 +34,7 @@ export interface ToolSummary {
 
 /** Local, trusted adapters, not data returned by an untrusted MCP server. */
 export interface ToolAdapter {
-  call(name: string, args: JsonObject, signal: AbortSignal): Promise<Json>;
+  call(name: string, args: JsonObject, signal: AbortSignal, tool?: RegisteredTool): Promise<Json>;
 }
 
 /** Must implement the tool's full input schema; unsupported schemas must reject. */

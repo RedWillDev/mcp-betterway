@@ -2,7 +2,7 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **État : phases 0–6.** Registre SQLite/FTS5, transports MCP stdio et Streamable HTTP, découverte, profils, approbations, recherche universelle, Code Mode serveur expérimental et dashboard d'administration local avec observabilité. Exa et Purili ont été testés sur leurs endpoints MCP publics.
+> **Version 1.0.0 — gateway local stable.** Phases 0–6, registre SQLite/FTS5, transports MCP stdio et Streamable HTTP, découverte, profils, approbations, recherche universelle, dashboard et observabilité. Code Mode serveur expérimental et opt-in. Exa et Purili ont été testés sur leurs endpoints MCP publics.
 
 ## Installer et tester
 
@@ -106,6 +106,11 @@ Les trois surfaces partagent les mêmes politiques et le même registre.
 L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas faire passer les permissions par de simples instructions au modèle.
 
 ## Documentation
+
+- [Compatibilité clients MCP (v1.0.0)](docs/compatibility.md)
+- [Audit de sécurité de la release](docs/security-audit.md)
+- [Politique de sécurité](SECURITY.md)
+- [Historique des versions](CHANGELOG.md)
 
 - [Architecture hybride et registre](docs/architecture.md)
 - [Décision : Code Mode client ou agrégateur](docs/adr/0001-code-mode.md)

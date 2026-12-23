@@ -137,7 +137,7 @@ export class Gateway {
     const operation = Promise.resolve().then(() => {
       if(controller.signal.aborted)throw new GatewayError("TIMEOUT","Tool call canceled");
       onDispatch();
-      return adapter.call(tool.name, snapshot as JsonObject, controller.signal);
+      return adapter.call(tool.name, snapshot as JsonObject, controller.signal,tool);
     })
       .then((result) => jsonSnapshot(result, MAX_OUTPUT_BYTES,
         new GatewayError("OUTPUT_TOO_LARGE", "Tool result exceeds limits or is not JSON")),

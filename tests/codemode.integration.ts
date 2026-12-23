@@ -176,6 +176,7 @@ test("the absolute job deadline aborts an unresolved promise and removes its con
 test("Code Mode works via stdio with the explicit configured profile",{timeout:45_000},async()=>{
   const dir=mkdtempSync(join(tmpdir(),"betterway-code-config-")),file=join(dir,"config.json");
   const cfg=config();delete cfg.profiles.developer.tokenEnv;delete cfg.profiles.limited.tokenEnv;delete cfg.profiles.researcher.tokenEnv;delete cfg.http.adminTokenEnv;
+  for(const server of Object.values(cfg.servers))if(server.transport==="stdio")server.cwd=process.cwd();
   writeFileSync(file,JSON.stringify(cfg));
   const client=new Client({name:"code-stdio",version:"1.0.0"});
   try{
