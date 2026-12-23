@@ -1,7 +1,7 @@
 # ADR 0001 — Localisation du Code Mode
 
 Date : 2026-12-23  
-Statut : décision proposée, soumise au benchmark.
+Statut : architecture hybride retenue, prototype serveur expérimental validé localement en phase 5.
 
 ## Contexte
 
@@ -69,4 +69,8 @@ Ce sont des préférences simples pour une installation de référence, non des 
 - Éviter les Code Modes imbriqués (client -> wrapper d'exécution -> autre runtime) sauf besoin explicite et analysé.
 - Documenter les incompatibilités et les limites au lieu de déclarer une compatibilité non testée.
 
-Aucun benchmark contrôlé client vs agrégateur avec les mêmes outils, modèle et tâches n'a été identifié dans cette recherche. Voir [plan de benchmark](../benchmark.md).
+Aucun benchmark contrôlé client vs agrégateur avec les mêmes outils, modèle et tâches n'a été identifié dans cette recherche initiale. Voir [plan de benchmark](../benchmark.md).
+
+## Validation phase 5
+
+Le Code Mode serveur repose sur QuickJS/Wasm et un conteneur Docker éphémère, avec broker TypeScript et séparation explicite des trois surfaces. Le benchmark synthétique local mesure les résultats transportés et le temps de trois modes sur les mêmes deux upstreams MCP. Le filtrage serveur réduit fortement le volume retourné au client, mais le démarrage du conteneur augmente la latence locale. Le mode reste optionnel et réservé aux installations locales expérimentales avant revue indépendante de sécurité. Voir [mesures et contrat](../codemode.md).

@@ -85,10 +85,10 @@ export class Gateway {
     return tool;
   }
 
-  async callTool(id: string, args: unknown): Promise<Json> {
+  async callTool(id: string, args: unknown, signal?: AbortSignal): Promise<Json> {
     const start=this.#clock(); let outcome="ok";
     try {
-      const result=await this.#execute(id,args);
+      const result=await this.#execute(id,args,signal);
       // Preserve MCP tool errors for callers while recording their failed outcome.
       if(result!==null&&typeof result==="object"&&!Array.isArray(result)&&result.isError===true)outcome="UPSTREAM_ERROR";
       return result;
@@ -100,8 +100,9 @@ export class Gateway {
     }
   }
 
-  async #execute(id:string,args:unknown):Promise<Json>{
+  async #execute(id:string,args:unknown,signal?:AbortSignal):Promise<Json>{
     this.#policy.assertDiscoverable(id);
+    if(signal?.aborted)throw new GatewayError("TIMEOUT","Tool call canceled");
     const tool = this.getToolSchema(id);
     const adapter = this.#adapters.get(tool.server);
     if (!adapter) throw new GatewayError("NOT_AVAILABLE", "Tool not available");
@@ -124,18 +125,25 @@ export class Gateway {
     const controller = new AbortController();
     let timeout: ReturnType<typeof setTimeout> | undefined;
     this.#active++;
-    const operation = Promise.resolve().then(() => adapter.call(tool.name, snapshot as JsonObject, controller.signal))
+    const operation = Promise.resolve().then(() => {
+      if(controller.signal.aborted)throw new GatewayError("TIMEOUT","Tool call canceled");
+      return adapter.call(tool.name, snapshot as JsonObject, controller.signal);
+    })
       .then((result) => jsonSnapshot(result, MAX_OUTPUT_BYTES,
         new GatewayError("OUTPUT_TOO_LARGE", "Tool result exceeds limits or is not JSON")),
         () => { throw new GatewayError("UPSTREAM_ERROR", "Tool call failed"); })
       .finally(() => { this.#active--; });
+    let cancel: (()=>void) | undefined;
     const deadline = new Promise<never>((_, reject) => {
+      cancel=()=>{reject(new GatewayError("TIMEOUT","Tool call canceled"));controller.abort();};
+      signal?.addEventListener("abort",cancel,{once:true});
+      if(signal?.aborted)cancel();
       timeout = setTimeout(() => {
         reject(new GatewayError("TIMEOUT", "Tool call timed out; cancellation requested"));
         controller.abort();
       }, this.#timeoutMs);
     });
     try { return await Promise.race([operation, deadline]); }
-    finally { clearTimeout(timeout); }
+    finally { clearTimeout(timeout);if(cancel)signal?.removeEventListener("abort",cancel); }
   }
 }

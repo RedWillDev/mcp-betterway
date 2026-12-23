@@ -2,7 +2,7 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **État : MVP et outils universels (phases 0–4).** Registre SQLite/FTS5, connexions MCP stdio et Streamable HTTP, découverte, profils, quotas, approbations et recherche web universelle. Exa et Purili ont été testés sur leurs endpoints MCP publics. Le Code Mode serveur reste prévu pour une phase ultérieure.
+> **État : phases 0–5.** Registre SQLite/FTS5, connexions MCP stdio et Streamable HTTP, découverte, profils, quotas, approbations, recherche web universelle et prototype expérimental de Code Mode serveur isolé. Exa et Purili ont été testés sur leurs endpoints MCP publics.
 
 ## Installer et tester
 
@@ -55,6 +55,25 @@ Le routage automatique privilégie les coûts estimés renseignés dans la confi
 
 Le test réseau volontaire `npm run test:live` exécute deux recherches réelles et un appel spécifique Purili. Les tests CI ordinaires utilisent des fixtures locales indépendantes des services tiers. Voir [contrat et résultats phase 4](docs/web-search.md).
 
+## Code Mode serveur expérimental
+
+Construire l'image Docker isolée depuis la racine du dépôt (`sandbox` est son unique contexte de build).
+
+```bash
+docker build -t betterway-codemode:local sandbox
+docker image inspect betterway-codemode:local --format '{{.Id}}'
+```
+
+Ajouter le bloc `codeMode` à `config.local.json` avec l'identifiant `sha256:…` exact renvoyé par Docker et les profils explicitement autorisés.
+
+```json
+{"codeMode":{"image":"sha256:<identifiant-de-l-image>","profiles":["developer"]}}
+```
+
+Lancer le client MCP stdio avec `node src/main.ts --config config.local.json --profile developer --mode codemode`. En HTTP, utiliser `/mcp/codemode` avec le jeton du profil autorisé. L'outil `execute_code` accepte un corps de fonction JavaScript asynchrone et renvoie la valeur JSON sélectionnée par le script.
+
+Pour tester, définir `BETTERWAY_SANDBOX_IMAGE` avec le même identifiant puis lancer `npm run test:codemode` et `npm run benchmark:codemode`. Le runtime passe par QuickJS/Wasm et un conteneur éphémère durci. Cette version est destinée aux installations locales expérimentales. Les modèles de menace, limites, exemples et résultats sont détaillés dans [Code Mode](docs/codemode.md) et [sandbox](docs/sandbox.md).
+
 ## Architecture retenue
 
 - **Outils directs** : un noyau réduit de fonctions utiles et accessibles immédiatement.
@@ -64,13 +83,13 @@ Le test réseau volontaire `npm run test:live` exécute deux recherches réelles
 - **Code Mode optionnel** : natif chez le client lorsqu'il est adapté, ou exécuté dans un runtime isolé fourni par le gateway.
 - **Gouvernance commune** : authentification, autorisation par appel, quotas, confirmations, audit et gestion des secrets.
 
-Les deux surfaces MVP partagent les mêmes politiques et le même registre. Une troisième est prévue :
+Les trois surfaces partagent les mêmes politiques et le même registre.
 
-| Surface proposée | Utilité |
+| Surface | Utilité |
 | --- | --- |
 | `/mcp/native` | Présenter les outils normaux à un client MCP, avec sa découverte ou son Code Mode natif. |
 | `/mcp/discovery` | Fournir les outils directs et la découverte sur demande. |
-| `/mcp/codemode` (ultérieur) | Fournir un Code Mode serveur en option, sans dépendance au runtime natif du client. |
+| `/mcp/codemode` (expérimental, opt-in) | Fournir un Code Mode serveur isolé, sans dépendance au runtime natif du client. |
 
 L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas faire passer les permissions par de simples instructions au modèle.
 
@@ -87,6 +106,6 @@ L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas 
 
 ## Choix proposés
 
-TypeScript / Node.js 24 LTS (24.15.0 testé), SQLite et FTS5, SDK MCP officiel v2 et Ajv. Les adaptateurs universels de recherche web réutilisent ce noyau. Le runtime d'exécution séparé appartient à la phase suivante. Rust pourra être évalué après mesure des besoins de performance.
+TypeScript / Node.js 24 LTS (24.15.0 testé), SQLite et FTS5, SDK MCP officiel v2 et Ajv. Les adaptateurs universels et le broker Code Mode réutilisent ce noyau. Le runner isolé utilise JavaScript et QuickJS/Wasm dans Docker. Rust pourra être évalué après mesure des besoins de performance.
 
 Les choix sont révisables en fonction des mesures. Aucune clé API, configuration personnelle ni donnée privée ne doit être commise dans ce dépôt public.

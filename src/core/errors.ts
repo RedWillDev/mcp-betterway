@@ -1,5 +1,5 @@
 export type ErrorCode = "NOT_AVAILABLE" | "APPROVAL_REQUIRED" | "INVALID_ARGUMENTS" |
-  "BUSY" | "RATE_LIMIT" | "TIMEOUT" | "UPSTREAM_ERROR" | "OUTPUT_TOO_LARGE";
+  "BUSY" | "RATE_LIMIT" | "TIMEOUT" | "UPSTREAM_ERROR" | "OUTPUT_TOO_LARGE" | "SCRIPT_ERROR";
 
 export class GatewayError extends Error {
   readonly code: ErrorCode;

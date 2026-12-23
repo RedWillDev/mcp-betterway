@@ -1,6 +1,6 @@
 # Architecture hybride MCP Betterway
 
-Statut : architecture cible. Le MVP implémente le noyau `src/core/`, les transports `src/mcp/`, la configuration et les profils authentifiés avec deux surfaces MCP. La phase 4 ajoute la recherche web universelle en lecture seule. Le broker Code Mode et le runtime d'exécution restent des propositions.
+Statut : architecture cible. Le MVP implémente le noyau `src/core/`, les transports `src/mcp/` et les profils authentifiés. La phase 4 ajoute la recherche web universelle et la phase 5 le broker et le runtime Code Mode expérimental, activés explicitement par profil.
 
 ## Objectifs
 
@@ -83,9 +83,9 @@ Prévoir trois surfaces indépendantes, sans exécutions imbriquées automatique
 | --- | --- |
 | /mcp/native | Outils MCP ordinaires autorisés ; découverte et Code Mode propres au client. |
 | /mcp/discovery | Noyau direct et recherche progressive. |
-| /mcp/codemode | Recherche et exécution de scripts dans un runtime isolé fourni par le serveur ; noyau direct possible. |
+| /mcp/codemode | Recherche et exécution de scripts dans un runtime QuickJS/Wasm isolé dans Docker, avec noyau direct autorisé. |
 
-En mode serveur, le script appelle un objet de capacités typées fourni par un broker. Il ne voit ni credentials, ni transport amont brut. Le broker valide et autorise indépendamment chaque opération. Le script peut utiliser des boucles, agrégations et appels parallèles bornés ; seuls les résultats explicitement sélectionnés remontent au modèle.
+En mode serveur, le script appelle un objet `tools` à capacités limitées fourni par le broker TypeScript. Le runner QuickJS/Wasm ne reçoit ni credentials ni transport amont brut. Le broker valide et autorise chaque opération avec le gateway du profil. Le script peut utiliser des boucles, agrégations et appels parallèles bornés et renvoie la valeur JSON sélectionnée. Voir [Code Mode](codemode.md).
 
 Voir [ADR 0001](adr/0001-code-mode.md) et [sandbox](sandbox.md).
 

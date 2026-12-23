@@ -15,8 +15,10 @@ function send(res:ServerResponse,status:number,value:unknown){
 export async function serveHttp(runtime:Runtime,auth:TokenAuth,port=runtime.config.http.port){
   const handlers=new Map<string,ReturnType<typeof createMcpHandler>>();
   const routes=new Map<string,ReturnType<typeof toNodeHandler>>();
-  for(const name of Object.keys(runtime.config.profiles))for(const mode of ["native","discovery"] as const){
-    const key=`${name}:${mode}`,handler=createMcpHandler(()=>buildServer(runtime.gateway(name),mode,runtime.webSearch(name)));
+  for(const name of Object.keys(runtime.config.profiles))for(const mode of ["native","discovery","codemode"] as const){
+    const codeMode=runtime.codeMode(name);
+    if(mode==="codemode"&&!codeMode)continue;
+    const key=`${name}:${mode}`,handler=createMcpHandler(()=>buildServer(runtime.gateway(name),mode,runtime.webSearch(name),codeMode));
     handlers.set(key,handler);routes.set(key,toNodeHandler(handler,{maxRequestBodySize:128*1024}));
   }
   const server=createServer({requestTimeout:20_000,headersTimeout:10_000,maxHeaderSize:8192},async(req,res)=>{
@@ -40,7 +42,7 @@ export async function serveHttp(runtime:Runtime,auth:TokenAuth,port=runtime.conf
     }
     if(path.startsWith("/admin/")){send(res,403,{error:"Operator access required"});return;}
     if(!principal.startsWith("profile:")){send(res,403,{error:"Profile token required"});return;}
-    if(path!=="/mcp/native"&&path!=="/mcp/discovery"){send(res,404,{error:"Unknown endpoint"});return;}
+    if(path!=="/mcp/native"&&path!=="/mcp/discovery"&&path!=="/mcp/codemode"){send(res,404,{error:"Unknown endpoint"});return;}
     const mode=path.slice("/mcp/".length) as Mode;
     const route=routes.get(`${principal.slice("profile:".length)}:${mode}`);
     if(!route){send(res,403,{error:"Forbidden"});return;}

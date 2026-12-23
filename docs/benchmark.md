@@ -57,3 +57,7 @@ Décisions à prendre après mesure : seuil de déclenchement du Code Mode, nomb
 ## Mesure locale du MVP
 
 `npm run benchmark` exécute un corpus synthétique déterministe de 1 000 outils (999 autorisés), cinq requêtes, dix résultats par recherche et un schéma chargé à la demande. Sur Node.js 24.15.0 Windows, SQLite en mémoire, js-tiktoken 1.0.21 (`o200k_base`), le catalogue complet du registre sérialisé représente 62 939 tokens et chaque recherche suivie d'un schéma 486 tokens. Les cinq recherches ont retourné dix résultats pertinents et autorisés en 2,19–14,57 ms chacune (une mesure locale, incluant la première recherche à froid). Les chiffres portent sur les structures du registre, hors enveloppes MCP, instructions, appels et résultats du modèle. Ils ne constituent pas une mesure de coût total d'une conversation.
+
+## Mesure locale du Code Mode (phase 5)
+
+`npm run benchmark:codemode` compare les surfaces native, discovery avec filtrage client et codemode serveur avec le même corpus de deux MCP synthétiques. Le benchmark et ses limites sont détaillés dans [Code Mode](codemode.md#tests-et-benchmark-reproductibles).

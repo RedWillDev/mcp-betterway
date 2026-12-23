@@ -7,6 +7,7 @@ import { AuditLog } from "./core/audit.ts";
 import { Upstreams } from "./mcp/upstream.ts";
 import { createValidator } from "./mcp/validator.ts";
 import { WebSearchRouter } from "./core/web-search.ts";
+import { CodeModeService } from "./core/codemode.ts";
 
 /** One connection pool, catalog and policy-bound Gateway per configured identity. */
 export class Runtime {
@@ -17,9 +18,11 @@ export class Runtime {
   #registry:ToolRegistry;
   #gateways=new Map<string,Gateway>();
   #webSearch=new Map<string,WebSearchRouter>();
+  #codeMode?:CodeModeService;
   #closed=false;
   constructor(config:Config,enableApprovals=false){
     this.config=config;this.#registry=new ToolRegistry(config.database);
+    if(config.codeMode)this.#codeMode=new CodeModeService(config.codeMode,this.audit.record);
     this.upstreams=new Upstreams(config,this.#registry);
     const adapters=this.upstreams.adapters(), validate=createValidator();
     for(const [profile,p] of Object.entries(config.profiles)){
@@ -31,5 +34,6 @@ export class Runtime {
   async start(){await this.upstreams.start();}
   gateway(profile:string):Gateway{const gateway=this.#gateways.get(profile);if(!gateway)throw new Error("Unknown profile");return gateway;}
   webSearch(profile:string):WebSearchRouter|undefined{return this.#webSearch.get(profile);}
-  async close(){if(this.#closed)return;this.#closed=true;await this.upstreams.close();this.#registry.close();}
+  codeMode(profile:string){return this.#codeMode?.executor(profile,this.gateway(profile),this.webSearch(profile));}
+  async close(){if(this.#closed)return;this.#closed=true;await this.#codeMode?.close();await this.upstreams.close();this.#registry.close();}
 }
