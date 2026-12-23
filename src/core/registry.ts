@@ -24,12 +24,15 @@ interface ToolRow {
   description: string;
   input_schema: string;
   output_schema: string | null;
+  tags: string;
+  groups: string;
 }
 
 function parseRow(row: ToolRow): RegisteredTool {
   return {
     id: row.id, server: row.server, name: row.name, description: row.description,
     inputSchema: JSON.parse(row.input_schema) as JsonObject,
+    tags: JSON.parse(row.tags) as string[], groups: JSON.parse(row.groups) as string[],
     ...(row.output_schema ? { outputSchema: JSON.parse(row.output_schema) as JsonObject } : {}),
   };
 }
@@ -46,10 +49,23 @@ export class ToolRegistry {
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS tools (
         id TEXT PRIMARY KEY, server TEXT NOT NULL, name TEXT NOT NULL,
-        description TEXT NOT NULL, input_schema TEXT NOT NULL, output_schema TEXT
+        description TEXT NOT NULL, input_schema TEXT NOT NULL, output_schema TEXT,
+        tags TEXT NOT NULL DEFAULT '[]', groups TEXT NOT NULL DEFAULT '[]'
       );
       CREATE INDEX IF NOT EXISTS tools_server ON tools(server);
-      CREATE VIRTUAL TABLE IF NOT EXISTS tool_search USING fts5(id UNINDEXED, server, name, description);
+    `);
+    // Migrate the original prototype catalog, if present, without losing the tools.
+    const columns = this.#db.prepare("PRAGMA table_info(tools)").all();
+    for (const key of ["tags", "groups"]) {
+      if (!columns.some(column => column.name === key)) this.#db.exec(`ALTER TABLE tools ADD COLUMN ${key} TEXT NOT NULL DEFAULT '[]'`);
+    }
+    const searchColumns = this.#db.prepare("PRAGMA table_info(tool_search)").all();
+    if (!searchColumns.some(column => column.name === "tags")) this.#db.exec(`
+      BEGIN IMMEDIATE;
+      DROP TABLE IF EXISTS tool_search;
+      CREATE VIRTUAL TABLE tool_search USING fts5(id UNINDEXED, server, name, description, tags, groups);
+      INSERT INTO tool_search SELECT id, server, name, description, tags, groups FROM tools;
+      COMMIT;
     `);
   }
 
@@ -64,8 +80,14 @@ export class ToolRegistry {
         throw new Error("Description exceeds size limit or is invalid");
       }
       if (tool.inputSchema?.type !== "object") throw new Error("Tool inputs require an object schema");
+      const labels = (values: string[] | undefined) => {
+        if (values === undefined) return [];
+        if (!Array.isArray(values) || values.length > 32 || values.some(v => typeof v !== "string" || v.length > 64)) throw new Error("Invalid labels");
+        return [...new Set(values)];
+      };
       return { id, name: tool.name, description, input: encodeSchema(tool.inputSchema),
-        output: tool.outputSchema ? encodeSchema(tool.outputSchema) : null };
+        output: tool.outputSchema ? encodeSchema(tool.outputSchema) : null,
+        tags: labels(tool.tags), groups: labels(tool.groups) };
     });
     if (new Set(prepared.map((tool) => tool.id)).size !== prepared.length) throw new Error("Duplicate tool name");
 
@@ -73,11 +95,11 @@ export class ToolRegistry {
     try {
       this.#db.prepare("DELETE FROM tool_search WHERE server = ?").run(server);
       this.#db.prepare("DELETE FROM tools WHERE server = ?").run(server);
-      const insert = this.#db.prepare("INSERT INTO tools VALUES (?, ?, ?, ?, ?, ?)");
-      const index = this.#db.prepare("INSERT INTO tool_search VALUES (?, ?, ?, ?)");
+      const insert = this.#db.prepare("INSERT INTO tools VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+      const index = this.#db.prepare("INSERT INTO tool_search VALUES (?, ?, ?, ?, ?, ?)");
       for (const tool of prepared) {
-        insert.run(tool.id, server, tool.name, tool.description, tool.input, tool.output);
-        index.run(tool.id, server, tool.name, tool.description);
+        insert.run(tool.id, server, tool.name, tool.description, tool.input, tool.output, JSON.stringify(tool.tags), JSON.stringify(tool.groups));
+        index.run(tool.id, server, tool.name, tool.description, tool.tags.join(" "), tool.groups.join(" "));
       }
       this.#db.exec("COMMIT");
     } catch (error) {
@@ -91,8 +113,14 @@ export class ToolRegistry {
     return row && parseRow(row);
   }
 
+  listGranted(grantedIds: readonly string[]): RegisteredTool[] {
+    if (grantedIds.length === 0) return [];
+    const rows = this.#db.prepare("SELECT * FROM tools WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id").all(JSON.stringify(grantedIds)) as unknown as ToolRow[];
+    return rows.map(parseRow);
+  }
+
   /** SQL filters the trusted grant list before materializing any results. */
-  search(query: string, grantedIds: readonly string[], limit = 10): ToolSummary[] {
+  search(query: string, grantedIds: readonly string[], limit = 10, filters: {server?:string;group?:string} = {}): ToolSummary[] {
     if (typeof query !== "string" || query.length > 256 || !Number.isInteger(limit) || limit < 1 || limit > 50) {
       throw new Error("Invalid search parameters (query <= 256, limit 1..50)");
     }
@@ -100,18 +128,23 @@ export class ToolRegistry {
     const terms = tokens(query);
     const allowed = JSON.stringify(grantedIds);
     // Expose no global BM25 statistics: rank only the authorized matches locally.
-    const rows = (terms.length ? this.#db.prepare(`
-      SELECT t.id, t.server, t.name, t.description FROM tool_search
+    type SummaryRow = Omit<ToolSummary, "tags" | "groups"> & { tags: string; groups: string };
+    const raw = (terms.length ? this.#db.prepare(`
+      SELECT t.id, t.server, t.name, t.description, t.tags, t.groups FROM tool_search
       JOIN tools t ON t.id = tool_search.id
       WHERE tool_search MATCH ? AND t.id IN (SELECT value FROM json_each(?))
     `).all(terms.map((term) => `"${term}"*`).join(" OR "), allowed) : this.#db.prepare(`
-      SELECT id, server, name, description FROM tools WHERE id IN (SELECT value FROM json_each(?))
-    `).all(allowed)) as unknown as ToolSummary[];
+      SELECT id, server, name, description, tags, groups FROM tools WHERE id IN (SELECT value FROM json_each(?))
+    `).all(allowed)) as unknown as SummaryRow[];
+    const rows = raw.map(row => ({...row, tags:JSON.parse(row.tags) as string[], groups:JSON.parse(row.groups) as string[]}))
+      .filter(row=>(filters.server===undefined||row.server===filters.server)&&(filters.group===undefined||row.groups.includes(filters.group)));
     const score = (tool: ToolSummary) => {
       const name = tool.name.toLowerCase();
       const description = tool.description.toLowerCase();
       return (name === query.toLowerCase() ? 100 : 0) + terms.reduce((sum, term) =>
         sum + (name.includes(term) ? 8 : 0) + (description.includes(term) ? 2 : 0) +
+          (tool.tags.some(t => t.toLowerCase().includes(term)) ? 5 : 0) +
+          (tool.groups.some(g => g.toLowerCase().includes(term)) ? 3 : 0) +
           (tool.server.toLowerCase().includes(term) ? 1 : 0), 0);
     };
     return rows.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))

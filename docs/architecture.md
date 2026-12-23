@@ -1,6 +1,6 @@
 # Architecture hybride MCP Betterway
 
-Statut : conception cible, avec un premier noyau local dans `src/core/`. Le registre SQLite/FTS5, la politique locale explicite et les appels vers fixtures ont été testés. Les chemins MCP, les profils authentifiés, le broker et le runtime d'exécution restent des propositions.
+Statut : architecture cible. Le MVP implémente le noyau `src/core/`, les transports `src/mcp/`, la configuration et les profils authentifiés avec deux surfaces MCP. Le broker Code Mode et le runtime d'exécution restent des propositions.
 
 ## Objectifs
 

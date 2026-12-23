@@ -2,6 +2,8 @@ import type { ArgumentValidator, Json, JsonObject, ToolAdapter } from "./types.t
 import { GatewayError } from "./errors.ts";
 import { AccessPolicy } from "./policy.ts";
 import { ToolRegistry } from "./registry.ts";
+import type { ApprovalQueue } from "./approvals.ts";
+import type { AuditSink } from "./audit.ts";
 
 const MAX_INPUT_BYTES = 64 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -35,25 +37,43 @@ export class Gateway {
   #maxConcurrent: number;
   #timeoutMs: number;
   #active = 0;
+  #profile: string;
+  #approval?: ApprovalQueue;
+  #audit?: AuditSink;
+  #maxCalls: number;
+  #windowMs: number;
+  #clock: ()=>number;
+  #calls: number[]=[];
 
   constructor(options: { registry: ToolRegistry; policy: AccessPolicy;
     adapters: ReadonlyMap<string, ToolAdapter>; validate: ArgumentValidator;
-    maxConcurrent?: number; timeoutMs?: number }) {
+    maxConcurrent?: number; timeoutMs?: number; profile?:string; approvals?:ApprovalQueue;
+    audit?:AuditSink; maxCalls?:number; windowMs?:number; clock?:()=>number }) {
     this.#registry = options.registry;
     this.#policy = options.policy;
     this.#adapters = new Map(options.adapters);
     this.#validate = options.validate;
     this.#maxConcurrent = options.maxConcurrent ?? 8;
     this.#timeoutMs = options.timeoutMs ?? 10_000;
+    this.#profile=options.profile??"local";
+    this.#approval=options.approvals;
+    this.#audit=options.audit;
+    this.#maxCalls=options.maxCalls??120;
+    this.#windowMs=options.windowMs??60_000;
+    this.#clock=options.clock??Date.now;
     if (!Number.isInteger(this.#maxConcurrent) || this.#maxConcurrent < 1 || this.#maxConcurrent > 64 ||
-        !Number.isInteger(this.#timeoutMs) || this.#timeoutMs < 1 || this.#timeoutMs > 120_000) {
+        !Number.isInteger(this.#timeoutMs) || this.#timeoutMs < 1 || this.#timeoutMs > 120_000 ||
+        !Number.isInteger(this.#maxCalls)||this.#maxCalls<1||this.#maxCalls>10_000||
+        !Number.isInteger(this.#windowMs)||this.#windowMs<1||this.#windowMs>3_600_000) {
       throw new Error("Invalid gateway limits");
     }
   }
 
-  searchTools(query: string, limit = 10) {
-    return this.#registry.search(query, this.#policy.discoverableIds(), limit);
+  searchTools(query: string, limit = 10, filters:{server?:string;group?:string}={}) {
+    return this.#registry.search(query, this.#policy.discoverableIds(), limit,filters);
   }
+
+  listTools(directOnly=false){return this.#registry.listGranted(directOnly?this.#policy.directIds():this.#policy.discoverableIds());}
 
   getToolSchema(id: string) {
     this.#policy.assertDiscoverable(id);
@@ -63,7 +83,17 @@ export class Gateway {
   }
 
   async callTool(id: string, args: unknown): Promise<Json> {
-    this.#policy.assertCallable(id);
+    const start=this.#clock(); let outcome="ok";
+    try { return await this.#execute(id,args); }
+    catch(error){outcome=error instanceof GatewayError?error.code:"UPSTREAM_ERROR";throw error;}
+    finally{
+      // Unknown identifiers are untrusted strings and are never logged.
+      try{this.#audit?.({profile:this.#profile,toolId:this.#policy.effect(id)?id:"[denied]",outcome,durationMs:Math.max(0,this.#clock()-start)});}catch{/* audit must not expose errors */}
+    }
+  }
+
+  async #execute(id:string,args:unknown):Promise<Json>{
+    this.#policy.assertDiscoverable(id);
     const tool = this.getToolSchema(id);
     const adapter = this.#adapters.get(tool.server);
     if (!adapter) throw new GatewayError("NOT_AVAILABLE", "Tool not available");
@@ -73,7 +103,14 @@ export class Gateway {
     let valid = false;
     try { valid = this.#validate(tool.inputSchema, snapshot) === true; } catch { /* fail closed */ }
     if (!valid) throw invalid;
+    const now=this.#clock();
+    this.#calls=this.#calls.filter(t=>t>now-this.#windowMs);
+    if(this.#calls.length>=this.#maxCalls)throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");
     if (this.#active >= this.#maxConcurrent) throw new GatewayError("BUSY", "Too many active calls");
+    // A grant's effect is administrator-defined, never accepted from upstream tool annotations.
+    if(this.#approval) this.#approval.authorize(this.#profile,id,this.#policy.effect(id)!,tool.inputSchema,snapshot as JsonObject);
+    else this.#policy.assertCallable(id);
+    this.#calls.push(now);
 
     // Keep timed-out calls counted until the adapter actually settles. Never retry automatically.
     const controller = new AbortController();

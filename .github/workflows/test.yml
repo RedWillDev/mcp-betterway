@@ -1,4 +1,4 @@
-name: Core tests
+name: MVP tests
 on:
   push:
   pull_request:
@@ -12,5 +12,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
       - run: npm test
       - run: npm run demo
+      - run: npm run benchmark

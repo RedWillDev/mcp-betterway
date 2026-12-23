@@ -9,6 +9,10 @@ import { Gateway } from "../src/core/gateway.ts";
 import { GatewayError } from "../src/core/errors.ts";
 import type { Grant, ToolAdapter } from "../src/core/types.ts";
 import { demoAdapter, demoTools, demoValidator } from "../src/fixtures/demo-tools.ts";
+import { ApprovalQueue } from "../src/core/approvals.ts";
+import { AuditLog } from "../src/core/audit.ts";
+import { parseConfig, policyFor, TokenAuth, metadataFor } from "../src/config.ts";
+import { readFileSync } from "node:fs";
 
 const withRegistry = async (fn: (registry: ToolRegistry) => unknown | Promise<unknown>) => {
   const registry = new ToolRegistry();
@@ -155,3 +159,57 @@ test("search across 1000 synthetic tools does not expose ungranted definitions",
     assert.equal(result.length, 2);
   } finally {registry.close();}
 });
+
+const config = parseConfig(JSON.parse(readFileSync(new URL("../config.example.json",import.meta.url),"utf8")));
+test("trusted profile groups, denies and metadata isolate discovery",()=>withRegistry(registry=>{
+  registry.replaceServer("alpha",demoTools.map(t=>metadataFor(config,"alpha",t)));
+  registry.replaceServer("beta",demoTools.map(t=>metadataFor(config,"beta",t)));
+  const developer=new Gateway({registry,policy:policyFor(config,"developer"),adapters:new Map(),validate:demoValidator});
+  const researcher=new Gateway({registry,policy:policyFor(config,"researcher"),adapters:new Map(),validate:demoValidator});
+  assert.deepEqual(developer.searchTools("core").map(t=>t.id),["alpha:echo"]);
+  assert.deepEqual(researcher.searchTools("research").map(t=>t.id),["beta:echo"]);
+  assert.deepEqual(researcher.searchTools("text",10,{server:"alpha"}),[]);
+  assert.deepEqual(developer.listTools(true).map(t=>t.id),["alpha:echo"]);
+  assert.throws(()=>policyFor(config,"untrusted"));
+  assert.throws(()=>parseConfig({servers:{},profiles:{},unexpected:true}));
+}));
+
+test("Bearer auth separates admin and profiles, rejects duplicates and unknown tokens",()=>{
+  const c=structuredClone(config); c.profiles.developer.tokenEnv="DEV_TOKEN";c.profiles.researcher.tokenEnv="RESEARCH_TOKEN";c.http.adminTokenEnv="ADMIN_TOKEN";
+  const dev="D".repeat(32),res="R".repeat(32),adm="A".repeat(32);
+  const auth=new TokenAuth(c,{DEV_TOKEN:dev,RESEARCH_TOKEN:res,ADMIN_TOKEN:adm});
+  assert.equal(auth.authenticate(`Bearer ${dev}`),"profile:developer");
+  assert.equal(auth.authenticate(`Bearer ${res}`),"profile:researcher");
+  assert.equal(auth.authenticate(`Bearer ${adm}`),"admin");
+  assert.equal(auth.authenticate("Bearer not-a-token"),undefined);
+  assert.throws(()=>new TokenAuth(c,{DEV_TOKEN:dev,RESEARCH_TOKEN:dev,ADMIN_TOKEN:adm}));
+});
+
+test("approval is scoped to profile, tool, schema and exact arguments, expires and is single-use",()=>withRegistry(async registry=>{
+  let now=100;let hits=0;const approvals=new ApprovalQueue({ttlMs:100,clock:()=>now});
+  const adapter={async call(){hits++;return null;}};
+  const grant:Grant={toolId:read.toolId,effect:"write"};
+  const make=(profile:string)=>new Gateway({registry,policy:new AccessPolicy([grant]),adapters:new Map([["alpha",adapter]]),validate:demoValidator,approvals,profile});
+  const a=make("dev"),b=make("other");
+  await assert.rejects(a.callTool(read.toolId,{text:"exact"}),code("APPROVAL_REQUIRED"));
+  const request=approvals.list()[0];assert.equal(request.arguments.text,"exact");
+  assert.ok(approvals.decide(request.id,true));
+  await assert.rejects(b.callTool(read.toolId,{text:"exact"}),code("APPROVAL_REQUIRED"));
+  await assert.rejects(a.callTool(read.toolId,{text:"different"}),code("APPROVAL_REQUIRED"));
+  assert.equal(hits,0);
+  await a.callTool(read.toolId,{text:"exact"});assert.equal(hits,1);
+  await assert.rejects(a.callTool(read.toolId,{text:"exact"}),code("APPROVAL_REQUIRED"));
+  now=200;assert.equal(approvals.list().length,0);
+  assert.equal(approvals.decide(request.id,true),false);
+}));
+
+test("quota and audit are per profile, without arguments or denied identifiers",()=>withRegistry(async registry=>{
+  let now=100; const audit=new AuditLog(); const g=new Gateway({registry,policy:new AccessPolicy([read]),adapters:new Map([["alpha",demoAdapter]]),validate:demoValidator,maxCalls:1,windowMs:10,clock:()=>now,audit:audit.record,profile:"developer"});
+  await g.callTool(read.toolId,{text:"private argument"});
+  await assert.rejects(g.callTool(read.toolId,{text:"private argument"}),code("RATE_LIMIT"));
+  await assert.rejects(g.callTool("private-id",{}),code("NOT_AVAILABLE"));
+  now=110;await g.callTool(read.toolId,{text:"test"});
+  assert.deepEqual(audit.list().map(e=>e.outcome),["ok","RATE_LIMIT","NOT_AVAILABLE","ok"]);
+  assert.equal(audit.list()[2].toolId,"[denied]");
+  assert.ok(!JSON.stringify(audit.list()).includes("private"));
+}));

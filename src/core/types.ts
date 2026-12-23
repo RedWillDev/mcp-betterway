@@ -6,6 +6,9 @@ export interface ToolDefinition {
   description?: string;
   inputSchema: JsonObject;
   outputSchema?: JsonObject;
+  /** Tags and groups are assigned by the trusted local configuration, not MCP metadata. */
+  tags?: string[];
+  groups?: string[];
 }
 
 export interface RegisteredTool extends ToolDefinition {
@@ -17,6 +20,7 @@ export type Effect = "read" | "write" | "destructive";
 export interface Grant {
   toolId: string;
   effect: Effect;
+  direct?: boolean;
 }
 
 export interface ToolSummary {
@@ -24,6 +28,8 @@ export interface ToolSummary {
   server: string;
   name: string;
   description: string;
+  tags: string[];
+  groups: string[];
 }
 
 /** Local, trusted adapters, not data returned by an untrusted MCP server. */

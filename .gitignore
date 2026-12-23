@@ -9,3 +9,4 @@ data/
 *.sqlite-shm
 *.sqlite-wal
 *.log
+config.local.json

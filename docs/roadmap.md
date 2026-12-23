@@ -1,49 +1,49 @@
 # Feuille de route
 
-Le noyau local initial a été implémenté et testé. Il ne contient pas encore d'implémentation MCP réseau ou de production.
+Le MVP local intègre les phases 0–3. Les cases ci-dessous correspondent aux fonctions vérifiées localement. Le contrôle CI précède la fusion dans main.
 
 ## Phase 0 — Base de développement
 
-- [ ] Confirmer l'environnement local (Node.js compatible, Git, possibilités réseau).
-- [ ] Initialiser TypeScript, linter, tests et CI avec dépendances versionnées.
-- [ ] Choisir et vérifier le SDK MCP ; privilégier l'implémentation standard.
-- [ ] Définir configuration et schéma de validation, exemples sans secrets.
+- [x] Confirmer l'environnement local (Node.js compatible, Git, possibilités réseau).
+- [x] Initialiser TypeScript, linter, tests et CI avec dépendances versionnées.
+- [x] Choisir et vérifier le SDK MCP ; privilégier l'implémentation standard.
+- [x] Définir configuration et schéma de validation, exemples sans secrets.
 
 **Critère :** une installation reproductible et une CI exécutant des tests unitaires.
 
-**Avancement :** Node.js 24.15.0, Git et SQLite/FTS5 vérifiés. Tests TypeScript natifs sans dépendances externes. Le SDK, le type-check statique, le linter et la CI distante restent à valider.
+**Avancement :** Node.js 24.15.0, Git, réseau npm et GitHub, SQLite/FTS5 vérifiés. Installation verrouillée par `npm ci`, SDK v2, TypeScript, Oxlint et workflow GitHub Actions.
 
 ## Phase 1 — MCP Gateway et registre
 
-- [ ] Connexions amont MCP et lifecycle, capacités, transport, health checks.
-- [ ] Synchronisation du catalogue et noms sans collision.
-- [ ] Registre SQLite, invalidation de cache, pagination et métriques.
-- [ ] Gateway MCP exposant les outils autorisés via une interface standards.
-- [ ] Pipeline de validation/politique minimal (deny by default).
+- [x] Connexions amont MCP et lifecycle, capacités, transport, health checks.
+- [x] Synchronisation du catalogue et noms sans collision.
+- [x] Registre SQLite, invalidation de cache, pagination et métriques.
+- [x] Gateway MCP exposant les outils autorisés via une interface standard.
+- [x] Pipeline de validation/politique minimal (deny by default).
 
-**Avancement :** registre SQLite avec namespaces et remplacement transactionnel de snapshots ; FTS synchronisé ; modèle de grants explicites et appel filtré dans le noyau. Aucun lifecycle de connexion MCP, polling, pagination amont, métrique ni validateur JSON Schema général n'est encore implémenté.
+**Avancement :** connexions stdio et HTTP, pagination SDK, notification de changement de catalogue et polling avec backoff, remplacement transactionnel SQLite, noms qualifiés, état de santé et audit de durée. Ajv filtre les entrées. Tests de transport, pagination et retrait des outils indisponibles.
 
 **Critère :** deux serveurs MCP de test exposent des outils homonymes sans collision ; appels et erreurs propagés correctement ; changement de catalogue observé.
 
 ## Phase 2 — Découverte
 
-- [ ] Rechercher par nom, description, tags et groupes avec FTS5.
-- [ ] Schémas à la demande : `search_tools`, `get_tool_schema`, `call_tool`.
-- [ ] Cache et tailles des réponses bornées ; mesure des tokens.
-- [ ] Recherche sémantique optionnelle après mesure du baseline lexical.
+- [x] Rechercher par nom, description, tags et groupes avec FTS5.
+- [x] Schémas à la demande : `search_tools`, `get_tool_schema`, `call_tool`.
+- [x] Cache et tailles des réponses bornées ; mesure des tokens.
+- [ ] Recherche sémantique optionnelle après mesure du baseline lexical (hors MVP).
 
-**Avancement :** moteur lexical FTS5 et méthodes `searchTools`, `getToolSchema`, `callTool` testées en processus local. Exposition de ces méthodes comme outils MCP à venir ; recherche par tags/groupes, caches et mesure de tokens restent à ajouter.
+**Avancement :** FTS5 avec métadonnées et filtres, trois outils MCP de découverte, catalogues bornés et cache de validation limité à 128 schémas. Le benchmark lexical de 1 000 outils couvre cinq requêtes et mesure les tokens du registre sérialisé avec `o200k_base`. Voir [benchmark](benchmark.md).
 
 **Critère :** catalogue synthétique de 1 000 outils, recherche pertinente sur un corpus de requêtes et aucune fuite de description d'un outil interdit.
 
 ## Phase 3 — Profils et politiques
 
-- [ ] Profils authentifiés, groupes spécialisés, allow/deny et quotas.
-- [ ] Validation par opération et confirmations avant effets sensibles.
-- [ ] Audit expurgé, tests d'escalade et séparation des utilisateurs.
-- [ ] Exposer les surfaces native et discovery.
+- [x] Profils authentifiés, groupes spécialisés, allow/deny et quotas.
+- [x] Validation par opération et confirmations avant effets sensibles.
+- [x] Audit expurgé, tests d'escalade et séparation des utilisateurs.
+- [x] Exposer les surfaces native et discovery.
 
-**Avancement :** politique locale explicite et deny-by-default ; appels d'écriture bloqués tant qu'aucun système d'approbation n'existe. Bornes simples d'arguments, de sortie, de concurrence et d'attente. Identités, profils authentifiés, quotas cumulés et audit restent à faire.
+**Avancement :** jetons HTTP par profil, profil stdio choisi au démarrage, grants/denies, quotas d'appels et concurrence partagés par surface, approbations HTTP à usage unique et audit expurgé en mémoire. Tests de refus, séparation des profils, CSRF/host-origine, quotas et appels directs/wrappers.
 
 **Critère :** la découverte, l'appel direct et l'appel via wrapper appliquent exactement les mêmes restrictions.
 

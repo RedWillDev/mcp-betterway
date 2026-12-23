@@ -1,0 +1,20 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: docker/dev.Dockerfile
+    init: true
+    stdin_open: true
+    tty: true
+    working_dir: /workspace
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - .:/workspace
+      - node_dependencies:/workspace/node_modules
+      - codex_state:/home/node/.codex
+    command: ["bash"]
+volumes:
+  node_dependencies:
+  codex_state:
