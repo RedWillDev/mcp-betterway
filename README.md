@@ -2,7 +2,7 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **État : MVP (phases 0–3).** Registre SQLite/FTS5, connexions MCP stdio et Streamable HTTP, découverte et surfaces native/discovery, profils, quotas et approbations opérateur. Les tests utilisent des serveurs MCP de démonstration locaux. Le Code Mode serveur reste prévu pour une phase ultérieure.
+> **État : MVP et outils universels (phases 0–4).** Registre SQLite/FTS5, connexions MCP stdio et Streamable HTTP, découverte, profils, quotas, approbations et recherche web universelle. Exa et Purili ont été testés sur leurs endpoints MCP publics. Le Code Mode serveur reste prévu pour une phase ultérieure.
 
 ## Installer et tester
 
@@ -33,7 +33,27 @@ Configurer le client Streamable HTTP sur `http://127.0.0.1:8765/mcp/discovery` o
 
 Pour connecter vos serveurs, configurer `servers` avec `transport: "stdio"`, `command`, `args` et éventuellement `envFrom`, ou `transport: "http"`, `url` et éventuellement `tokenEnv`. Les règles `tools` accordent explicitement les groupes, tags, effets et visibilité directe de chaque identifiant `serveur:outil`. Un outil sans règle approuvée reste inaccessible.
 
-Le HTTP entrant écoute uniquement sur loopback. Un jeton correspond à un profil et ses quotas partagés. Utiliser un profil distinct par identité. Les approbations et l'audit sont bornés et conservés en mémoire. Le validateur refuse les schémas non pris en charge, notamment les expressions régulières et références externes. Le MVP a été testé avec des fixtures locales, sans validation de fournisseurs tiers ni déploiement public.
+Le HTTP entrant écoute uniquement sur loopback. Un jeton correspond à un profil et ses quotas partagés. Utiliser un profil distinct par identité. Les approbations et l'audit sont bornés et conservés en mémoire. Le validateur refuse les schémas non pris en charge, notamment les expressions régulières et références externes. Les tests du MVP utilisent des fixtures locales, et le test réseau de recherche web vérifie deux fournisseurs publics.
+
+## Recherche web universelle
+
+Le fichier [config.web-search.example.json](config.web-search.example.json) active deux fournisseurs MCP publics en lecture seule. Le client peut lancer Betterway depuis la racine du dépôt avec :
+
+```bash
+node src/main.ts --config config.web-search.example.json --profile researcher --mode discovery
+```
+
+Les deux surfaces MCP exposent `universal.web_search` pour les profils possédant au moins un grant de lecture sur un fournisseur configuré.
+
+```json
+{"query":"Node.js SQLite documentation","limit":3,"provider":"auto"}
+```
+
+Chaque résultat contient un titre, une URL et un extrait. Le retour identifie le fournisseur, l'outil d'origine, la raison de sélection et les tentatives avec durée et coût estimé. `provider` peut aussi sélectionner explicitement `exa` ou `purili`. Les outils spécifiques restent accessibles selon la politique du profil.
+
+Le routage automatique privilégie les coûts estimés renseignés dans la configuration (microdollars USD par appel), puis l'ordre de déclaration. Le fallback est désactivé par défaut. Si l'opérateur l'active, une requête `auto` peut être transmise à un second fournisseur de lecture autorisé après un échec au premier. Le quota s'applique à chaque appel amont. Utiliser des requêtes publiques avec cet exemple, car les fournisseurs reçoivent le texte recherché.
+
+Le test réseau volontaire `npm run test:live` exécute deux recherches réelles et un appel spécifique Purili. Les tests CI ordinaires utilisent des fixtures locales indépendantes des services tiers. Voir [contrat et résultats phase 4](docs/web-search.md).
 
 ## Architecture retenue
 
@@ -67,6 +87,6 @@ L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas 
 
 ## Choix proposés
 
-TypeScript / Node.js 24 LTS (24.15.0 testé), SQLite et FTS5, SDK MCP officiel v2 et Ajv. Les adaptateurs universels et le runtime d'exécution séparé appartiennent aux phases suivantes. Rust pourra être évalué après mesure des besoins de performance.
+TypeScript / Node.js 24 LTS (24.15.0 testé), SQLite et FTS5, SDK MCP officiel v2 et Ajv. Les adaptateurs universels de recherche web réutilisent ce noyau. Le runtime d'exécution séparé appartient à la phase suivante. Rust pourra être évalué après mesure des besoins de performance.
 
 Les choix sont révisables en fonction des mesures. Aucune clé API, configuration personnelle ni donnée privée ne doit être commise dans ce dépôt public.

@@ -21,7 +21,7 @@ async function main(){
       stopServer=()=>handle.close();console.error(`MCP Betterway listening on loopback port ${handle.port}`);
     }else{
       const mode=values.mode;const gateway=runtime.gateway(values.profile!);
-      const handle=serveStdio(()=>buildServer(gateway,mode));
+      const handle=serveStdio(()=>buildServer(gateway,mode,runtime.webSearch(values.profile!)));
       stopServer=()=>handle.close();
     }
   }catch(error){await runtime.close();throw error;}

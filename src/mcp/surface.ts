@@ -4,6 +4,7 @@ import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import type { Gateway } from "../core/gateway.ts";
 import { GatewayError } from "../core/errors.ts";
 import type { JsonObject, RegisteredTool } from "../core/types.ts";
+import { WEB_SEARCH_NAME, type WebSearchRouter } from "../core/web-search.ts";
 
 export type Mode="native"|"discovery";
 const objectSchema=(properties:JsonObject,required:string[])=>({type:"object" as const,properties,required,additionalProperties:false});
@@ -22,11 +23,12 @@ function fields(args:Record<string,unknown>,allowed:string[]){if(Object.keys(arg
 function requiredString(v:unknown){if(typeof v!=="string"||v.length>256)throw invalid();return v;}
 
 /** Real MCP protocol surfaces; both call the same profile-bound Gateway. */
-export function buildServer(gateway:Gateway,mode:Mode):Server{
+export function buildServer(gateway:Gateway,mode:Mode,webSearch?:WebSearchRouter):Server{
   const server=new Server({name:`mcp-betterway-${mode}`,version:"0.1.0"},{capabilities:{tools:{listChanged:false}}});
   const authorized=()=>gateway.listTools(mode==="discovery");
   server.setRequestHandler("tools/list",async request=>{
-    const entries=[...(mode==="discovery"?metaTools:[]),...authorized().map(tool=>({name:alias(tool),description:tool.description??tool.name,inputSchema:{...tool.inputSchema,type:"object" as const},...(tool.outputSchema?.type==="object"?{outputSchema:{...tool.outputSchema,type:"object" as const}}:{})}))];
+    const universal=webSearch?.tool();
+    const entries=[...(mode==="discovery"?metaTools:[]),...(universal?[universal]:[]),...authorized().map(tool=>({name:alias(tool),description:tool.description??tool.name,inputSchema:{...tool.inputSchema,type:"object" as const},...(tool.outputSchema?.type==="object"?{outputSchema:{...tool.outputSchema,type:"object" as const}}:{})}))];
     const signature=createHash("sha256").update(JSON.stringify(entries)).digest("hex").slice(0,16);
     const cursor=request.params?.cursor;let offset=0;
     if(cursor){const match=/^([a-f0-9]{16}):(\d+)$/.exec(cursor);if(!match||match[1]!==signature)throw new Error("Catalog cursor expired");offset=Number(match[2]);if(!Number.isSafeInteger(offset)||offset>=entries.length)throw new Error("Invalid catalog cursor");}
@@ -38,6 +40,10 @@ export function buildServer(gateway:Gateway,mode:Mode):Server{
   server.setRequestHandler("tools/call",async request=>{
     try{
       const {name}=request.params;const args=request.params.arguments??{};
+      if(name===WEB_SEARCH_NAME&&webSearch?.tool()){
+        const result=await webSearch.search(args);
+        return {...textResult(result),structuredContent:JSON.parse(JSON.stringify(result))};
+      }
       if(mode==="discovery"){
         if(name==="search_tools"){
           fields(args,["query","limit","server","group"]);const query=requiredString(args.query);

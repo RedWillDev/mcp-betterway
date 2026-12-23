@@ -13,7 +13,8 @@
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src tests",
-    "benchmark": "node tests/benchmark.ts"
+    "benchmark": "node tests/benchmark.ts",
+    "test:live": "node tests/live-web-search.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",

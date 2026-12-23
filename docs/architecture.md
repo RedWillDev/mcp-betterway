@@ -1,6 +1,6 @@
 # Architecture hybride MCP Betterway
 
-Statut : architecture cible. Le MVP implémente le noyau `src/core/`, les transports `src/mcp/`, la configuration et les profils authentifiés avec deux surfaces MCP. Le broker Code Mode et le runtime d'exécution restent des propositions.
+Statut : architecture cible. Le MVP implémente le noyau `src/core/`, les transports `src/mcp/`, la configuration et les profils authentifiés avec deux surfaces MCP. La phase 4 ajoute la recherche web universelle en lecture seule. Le broker Code Mode et le runtime d'exécution restent des propositions.
 
 ## Objectifs
 
@@ -91,7 +91,7 @@ Voir [ADR 0001](adr/0001-code-mode.md) et [sandbox](sandbox.md).
 
 ### 5. Fournisseurs universels
 
-Proposer une abstraction par capacité réellement commune, par exemple `universal.web_search({query, limit, provider:"auto"})`. Normaliser le minimum commun (résultat, source, attribution, erreurs) et garder les outils natifs pour les capacités spécifiques.
+`universal.web_search({query, limit, provider:"auto"})` implémente la première capacité commune. Les adaptateurs Exa et Purili traduisent les arguments vers leurs schémas MCP respectifs et normalisent titres, URLs et extraits. Le routeur dépend du gateway du profil ; chaque tentative utilise sa politique, son validateur, son quota et son audit. Les outils natifs restent disponibles selon les grants. Voir [contrat de recherche web](web-search.md).
 
 Pistes de familles : recherche web, extraction URL, conversion de documents, synthèse vocale, génération d'image, recherche vectorielle.
 
