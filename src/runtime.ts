@@ -11,6 +11,7 @@ import { CodeModeService } from "./core/codemode.ts";
 import { HttpMetrics, IncidentLog, summarize } from "./core/observability.ts";
 import type { AccessPolicy } from "./core/policy.ts";
 import type { AuditSink } from "./core/audit.ts";
+import { accelerator } from "./core/accelerator.ts";
 
 /** One connection pool, catalog and policy-bound Gateway per configured identity. */
 export class Runtime {
@@ -29,6 +30,7 @@ export class Runtime {
   #retentionTimer?: ReturnType<typeof setInterval>;
   #startedAt = Date.now();
   constructor(config: Config, enableApprovals = false) {
+    accelerator();
     this.config = config;
     this.#registry = new ToolRegistry(config.database);
     const admin = config.administration ?? defaultAdministration;

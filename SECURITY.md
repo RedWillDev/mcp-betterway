@@ -7,3 +7,5 @@ Le Code Mode est expérimental et désactivé par défaut. Il doit utiliser l'im
 Pour signaler une vulnérabilité, contacter le mainteneur en privé via les fonctions de signalement de sécurité du dépôt GitHub lorsqu'elles sont disponibles. Éviter les tickets publics contenant des secrets, des données privées ou des instructions d'exploitation avant correction. Indiquer la version, le prérequis, un scénario reproductible sans données sensibles et l'impact observé.
 
 Consulter le [rapport d'audit v1.0.0](docs/security-audit.md), le [modèle sandbox](docs/sandbox.md) et le [guide opérateur](docs/administration.md) pour les limites et mesures de sécurité.
+
+Les contrôles supplémentaires de la v1.1.0 concernant l'accélérateur Rust/Wasm et son artefact sont décrits dans [la documentation de l'accélérateur](docs/rust.md#sécurité-et-chaîne-de-construction).

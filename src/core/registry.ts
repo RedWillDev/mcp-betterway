@@ -138,23 +138,32 @@ export class ToolRegistry {
     const raw = (terms.length ? this.#db.prepare(`
       SELECT t.id, t.server, t.name, t.description, t.tags, t.groups FROM tool_search
       JOIN tools t ON t.id = tool_search.id
-      WHERE tool_search MATCH ? AND t.id IN (SELECT value FROM json_each(?))
+      WHERE tool_search MATCH ? AND tool_search.id IN (SELECT value FROM json_each(?))
     `).all(terms.map((term) => `"${term}"*`).join(" OR "), allowed) : this.#db.prepare(`
       SELECT id, server, name, description, tags, groups FROM tools WHERE id IN (SELECT value FROM json_each(?))
     `).all(allowed)) as unknown as SummaryRow[];
-    const rows = raw.map(row => ({...row, tags:JSON.parse(row.tags) as string[], groups:JSON.parse(row.groups) as string[]}))
-      .filter(row=>(filters.server===undefined||row.server===filters.server)&&(filters.group===undefined||row.groups.includes(filters.group)));
-    const score = (tool: ToolSummary) => {
-      const name = tool.name.toLowerCase();
-      const description = tool.description.toLowerCase();
-      return (name === query.toLowerCase() ? 100 : 0) + terms.reduce((sum, term) =>
-        sum + (name.includes(term) ? 8 : 0) + (description.includes(term) ? 2 : 0) +
-          (tool.tags.some(t => t.toLowerCase().includes(term)) ? 5 : 0) +
-          (tool.groups.some(g => g.toLowerCase().includes(term)) ? 3 : 0) +
-          (tool.server.toLowerCase().includes(term) ? 1 : 0), 0);
-    };
-    // Each row is scored once. Sorting previously rescored full descriptions on every comparison.
-    return rows.map(tool=>({tool,score:score(tool)})).sort((a,b)=>b.score-a.score||a.tool.id.localeCompare(b.tool.id))
+    const normalizedQuery = query.toLowerCase();
+    const ranked: {tool: ToolSummary; score: number}[] = [];
+    for (const row of raw) {
+      if (filters.server !== undefined && row.server !== filters.server) continue;
+      const groups = JSON.parse(row.groups) as string[];
+      if (filters.group !== undefined && !groups.includes(filters.group)) continue;
+      const tags = JSON.parse(row.tags) as string[];
+      const name = row.name.toLowerCase();
+      const description = row.description.toLowerCase();
+      const server = row.server.toLowerCase();
+      const lowerTags = tags.map(tag => tag.toLowerCase());
+      const lowerGroups = groups.map(group => group.toLowerCase());
+      let score = name === normalizedQuery ? 100 : 0;
+      for (const term of terms) {
+        score += (name.includes(term) ? 8 : 0) + (description.includes(term) ? 2 : 0) +
+          (lowerTags.some(tag => tag.includes(term)) ? 5 : 0) +
+          (lowerGroups.some(group => group.includes(term)) ? 3 : 0) +
+          (server.includes(term) ? 1 : 0);
+      }
+      ranked.push({tool: {id: row.id, server: row.server, name: row.name, description: row.description, tags, groups}, score});
+    }
+    return ranked.sort((a,b)=>b.score-a.score||a.tool.id.localeCompare(b.tool.id))
       .slice(0, limit).map(({tool}) => ({ ...tool, description: tool.description.slice(0, 320) }));
   }
 

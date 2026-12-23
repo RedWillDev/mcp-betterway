@@ -1,4 +1,16 @@
-# MCP Betterway — v1.0.0
+# MCP Betterway — v1.1.0
+
+Release stable locale avec accélération Rust progressive.
+
+- Module Rust/Wasm optionnel pour les percentiles de l'audit et des métriques HTTP, avec fallback TypeScript et activation automatique quand l'artefact est présent.
+- Sur 10 000 observations locales, calcul p50/p95 14,37× plus rapide, agrégation complète audit 3,98× et HTTP 3,18× plus rapides. Les résultats décrivent les calculs opérateur.
+- Optimisation du filtrage SQL et du classement TypeScript de découverte. Le prototype de classement Rust/Wasm a été écarté après mesure du surcoût de transfert.
+- Contrôles de parité, bornes de mémoire et des entrées, absence d'import hôte, Clippy, tests Cargo et construction CI épinglée. Publication de l'artefact Wasm avec SHA-256 vérifié.
+- Code Mode reste expérimental et opt-in pour usage local.
+
+Installation et résultats : [accélération progressive](docs/rust.md).
+
+## v1.0.0
 
 Première release stable du gateway MCP local, en TypeScript avec Node.js 24 et le SDK MCP officiel.
 
