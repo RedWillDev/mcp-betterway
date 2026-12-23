@@ -2,7 +2,7 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **État : phases 0–5.** Registre SQLite/FTS5, connexions MCP stdio et Streamable HTTP, découverte, profils, quotas, approbations, recherche web universelle et prototype expérimental de Code Mode serveur isolé. Exa et Purili ont été testés sur leurs endpoints MCP publics.
+> **État : phases 0–6.** Registre SQLite/FTS5, transports MCP stdio et Streamable HTTP, découverte, profils, approbations, recherche universelle, Code Mode serveur expérimental et dashboard d'administration local avec observabilité. Exa et Purili ont été testés sur leurs endpoints MCP publics.
 
 ## Installer et tester
 
@@ -15,6 +15,7 @@ npm run lint
 npm test
 npm run demo
 npm run benchmark
+npm run test:load
 ```
 
 La démonstration du noyau utilise des adaptateurs locaux. Les tests d'intégration démarrent de véritables serveurs MCP de test (`alpha`, `beta`) et vérifient les transports, la validation Ajv et les refus.
@@ -34,6 +35,17 @@ Configurer le client Streamable HTTP sur `http://127.0.0.1:8765/mcp/discovery` o
 Pour connecter vos serveurs, configurer `servers` avec `transport: "stdio"`, `command`, `args` et éventuellement `envFrom`, ou `transport: "http"`, `url` et éventuellement `tokenEnv`. Les règles `tools` accordent explicitement les groupes, tags, effets et visibilité directe de chaque identifiant `serveur:outil`. Un outil sans règle approuvée reste inaccessible.
 
 Le HTTP entrant écoute uniquement sur loopback. Un jeton correspond à un profil et ses quotas partagés. Utiliser un profil distinct par identité. Les approbations et l'audit sont bornés et conservés en mémoire. Le validateur refuse les schémas non pris en charge, notamment les expressions régulières et références externes. Les tests du MVP utilisent des fixtures locales, et le test réseau de recherche web vérifie deux fournisseurs publics.
+
+## Dashboard d'administration
+
+Le dashboard est disponible sur [http://127.0.0.1:8765/admin](http://127.0.0.1:8765/admin) lorsque Betterway est démarré en mode HTTP. Connectez-vous avec le jeton opérateur configuré par `http.adminTokenEnv`.
+
+- Santé et catalogue paginé, groupes, profils et règles effectives.
+- Historique expurgé, trafic HTTP par surface, latences p50/p95, coûts estimés et incidents upstream.
+- Recommandations de visibilité pour les outils de lecture fréquemment utilisés et approbations opérateur.
+- Rétention et expiration des identifiants configurables. Les données d'observabilité sont bornées et conservées en mémoire pendant la vie du gateway.
+
+Voir le [guide opérateur](docs/administration.md) pour la configuration, les tests Chromium et les mesures de charge.
 
 ## Recherche web universelle
 

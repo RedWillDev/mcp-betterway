@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Betterway | Administration</title>
+    <link rel="stylesheet" href="/admin/dashboard.css" />
+    <script src="/admin/dashboard.js" defer></script>
+  </head>
+  <body>
+    <div id="auth" class="auth-shell">
+      <main class="auth-card">
+        <div class="brand"><span class="brand-mark">B</span> Betterway</div>
+        <h1>Administration</h1>
+        <p>Connectez-vous avec le jeton opérateur de votre gateway local.</p>
+        <form id="login-form">
+          <label for="token">Jeton opérateur</label>
+          <input
+            id="token"
+            type="password"
+            required
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Votre jeton Bearer"
+          />
+          <button class="primary" type="submit">Se connecter</button>
+        </form>
+        <p id="login-error" class="error" role="alert"></p>
+        <div class="auth-note">
+          <span class="dot"></span> Connexion locale · Jeton en mémoire
+          uniquement
+        </div>
+      </main>
+    </div>
+    <div id="app" class="layout" hidden>
+      <aside class="sidebar">
+        <div class="brand"><span class="brand-mark">B</span> Betterway</div>
+        <div class="nav-caption">ADMINISTRATION</div>
+        <nav aria-label="Administration" id="nav">
+          <button data-tab="overview" aria-current="page">
+            <span>▦</span> Vue d’ensemble
+          </button>
+          <button data-tab="catalog"><span>◫</span> Catalogue</button>
+          <button data-tab="policies">
+            <span>⊞</span> Profils et politiques
+          </button>
+          <button data-tab="activity">
+            <span>◷</span> Activité et incidents
+          </button>
+          <button data-tab="approvals"><span>✓</span> Approbations</button>
+        </nav>
+        <div class="sidebar-footer">
+          <div class="local-label"><span class="dot"></span> Gateway local</div>
+          <button id="logout" class="outline">Déconnexion</button>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <div class="breadcrumb">MCP Betterway / Administration</div>
+            <h1 id="page-title">Vue d’ensemble</h1>
+          </div>
+          <div class="header-actions">
+            <span id="updated" class="muted"></span
+            ><button id="refresh" class="outline">Actualiser ↻</button>
+          </div>
+        </header>
+        <p id="notice" class="notice" role="status" hidden></p>
+        <section id="overview" class="page"></section>
+        <section id="catalog" class="page" hidden>
+          <div class="panel">
+            <div class="panel-top">
+              <div>
+                <h2>Outils connectés</h2>
+                <p id="catalog-count" class="muted"></p>
+              </div>
+              <form id="catalog-form" class="search">
+                <label class="sr-only" for="query">Rechercher</label
+                ><input
+                  id="query"
+                  placeholder="Nom, serveur ou description"
+                /><button class="primary">Rechercher</button>
+              </form>
+            </div>
+            <div id="catalog-table"></div>
+            <div class="pager">
+              <button id="previous" class="outline">← Précédent</button
+              ><button id="next" class="outline">Suivant →</button>
+            </div>
+          </div>
+        </section>
+        <section id="policies" class="page" hidden></section>
+        <section id="activity" class="page" hidden></section>
+        <section id="approvals" class="page" hidden></section>
+      </main>
+    </div>
+  </body>
+</html>

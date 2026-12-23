@@ -61,3 +61,7 @@ Décisions à prendre après mesure : seuil de déclenchement du Code Mode, nomb
 ## Mesure locale du Code Mode (phase 5)
 
 `npm run benchmark:codemode` compare les surfaces native, discovery avec filtrage client et codemode serveur avec le même corpus de deux MCP synthétiques. Le benchmark et ses limites sont détaillés dans [Code Mode](codemode.md#tests-et-benchmark-reproductibles).
+
+## Charge et optimisations (phase 6)
+
+`npm run test:load` mesure la recherche et la résolution d'alias sur 1 000 outils, puis réalise 1 000 appels vers deux fixtures MCP réelles en stdio via le gateway HTTP. Voir les [résultats avant/après et critères](administration.md#mesures-locales).

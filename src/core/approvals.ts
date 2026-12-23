@@ -30,11 +30,11 @@ export class ApprovalQueue {
     this.#max=options.maxEntries ?? 64;
     if(!Number.isInteger(this.#ttl)||this.#ttl<1||this.#ttl>600_000||!Number.isInteger(this.#max)||this.#max<1||this.#max>256) throw new Error("Invalid approval limits");
   }
-  #prune() { for(const [id,e] of this.#entries) if(e.request.expiresAt<=this.#clock()) this.#entries.delete(id); }
+  prune() { const now=this.#clock();for(const [id,e] of this.#entries) if(e.request.expiresAt<=now) this.#entries.delete(id); }
 
   authorize(profile:string, toolId:string, effect:Effect, schema:JsonObject, args:JsonObject): void {
     if(effect==="read") return;
-    this.#prune();
+    this.prune();
     const key=createHash("sha256").update(canonical({profile,toolId,effect,schema,args})).digest("hex");
     const match=[...this.#entries.values()].find(e=>e.key===key);
     if(match?.request.status==="approved") {
@@ -48,9 +48,9 @@ export class ApprovalQueue {
     throw new GatewayError("APPROVAL_REQUIRED","Operator approval required",id);
   }
   /** Never expose this list to ordinary MCP clients or logs. */
-  list():ApprovalRequest[]{ this.#prune(); return [...this.#entries.values()].map(e=>structuredClone(e.request)); }
+  list():ApprovalRequest[]{ this.prune(); return [...this.#entries.values()].map(e=>structuredClone(e.request)); }
   decide(id:string,allow:boolean):boolean{
-    this.#prune(); const entry=this.#entries.get(id);
+    this.prune(); const entry=this.#entries.get(id);
     if(!entry||entry.request.status!=="pending")return false;
     if(allow) entry.request.status="approved"; else this.#entries.delete(id);
     return true;

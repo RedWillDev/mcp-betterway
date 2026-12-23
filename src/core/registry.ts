@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 import type { JsonObject, RegisteredTool, ToolDefinition, ToolSummary } from "./types.ts";
 
 const SERVER_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -8,6 +9,11 @@ const MAX_SCHEMA_BYTES = 64 * 1024;
 export function toolId(server: string, name: string): string {
   if (!SERVER_ID.test(server) || !TOOL_NAME.test(name)) throw new Error("Invalid server or tool name");
   return `${server}:${name}`;
+}
+export function toolAlias(id:string):string{
+  const [server,name]=id.split(":");
+  const hint=`${server}_${name}`.replace(/[^A-Za-z0-9_]/g,"_").slice(0,55);
+  return `bb_${hint}_${createHash("sha256").update(id).digest("hex")}`;
 }
 
 function encodeSchema(schema: JsonObject): string {
@@ -147,8 +153,19 @@ export class ToolRegistry {
           (tool.groups.some(g => g.toLowerCase().includes(term)) ? 3 : 0) +
           (tool.server.toLowerCase().includes(term) ? 1 : 0), 0);
     };
-    return rows.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
-      .slice(0, limit).map((tool) => ({ ...tool, description: tool.description.slice(0, 320) }));
+    // Each row is scored once. Sorting previously rescored full descriptions on every comparison.
+    return rows.map(tool=>({tool,score:score(tool)})).sort((a,b)=>b.score-a.score||a.tool.id.localeCompare(b.tool.id))
+      .slice(0, limit).map(({tool}) => ({ ...tool, description: tool.description.slice(0, 320) }));
+  }
+
+  /** Administrator-only metadata page, without materializing tool schemas. */
+  catalog(servers:readonly string[],query:string,after:string,limit:number){
+    const filter="server IN (SELECT value FROM json_each(?)) AND (instr(lower(id),lower(?))>0 OR instr(lower(description),lower(?))>0)";
+    const args=[JSON.stringify(servers),query,query];
+    const total=Number(this.#db.prepare(`SELECT count(*) AS total FROM tools WHERE ${filter}`).get(...args)?.total??0);
+    const rows=this.#db.prepare(`SELECT id,server,name,substr(description,1,320) AS description,tags,groups FROM tools WHERE ${filter} AND id>? ORDER BY id LIMIT ?`).all(...args,after,limit+1) as unknown as (Omit<ToolSummary,"tags"|"groups">&{tags:string;groups:string})[];
+    const items=rows.slice(0,limit).map(row=>({...row,tags:JSON.parse(row.tags) as string[],groups:JSON.parse(row.groups) as string[]}));
+    return {total,items,next:rows.length>limit?items.at(-1)!.id:null};
   }
 
   close(): void { this.#db.close(); }
