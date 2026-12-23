@@ -110,6 +110,11 @@ test("HTTP upstream is negotiated, paginated, called and removed on refresh fail
     available=false;await runtime.upstreams.refresh("alpha");
     assert.equal(gateway.searchTools("echo").length,0);
     assert.equal(runtime.upstreams.health().find(h=>h.server==="alpha")?.state,"offline");
+    assert.ok(runtime.incidents.list().some(i=>i.server==="alpha"&&!i.resolvedAt));
+    available=true;await delay(2100);await runtime.upstreams.refresh("alpha");
+    assert.equal(runtime.upstreams.health().find(h=>h.server==="alpha")?.state,"ready");
+    assert.ok(runtime.incidents.list().some(i=>i.server==="alpha"&&i.resolvedAt));
+    assert.equal(gateway.searchTools("echo")[0].id,"alpha:echo");
   }finally{
     await runtime.close();await handler.close();upstream.closeAllConnections();
     await new Promise<void>((resolve,reject)=>upstream.close(err=>err?reject(err):resolve()));

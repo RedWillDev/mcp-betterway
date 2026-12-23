@@ -14,5 +14,6 @@
     "developer": { "groups": ["core", "operator"], "maxCalls": 120 },
     "researcher": { "groups": ["research"], "maxCalls": 60 }
   },
-  "http": { "port": 8765 }
+  "http": { "port": 8765 },
+  "administration": { "retentionMs": 86400000, "maxEvents": 1000, "maxIncidents": 256, "approvalTtlMs": 120000 }
 }

@@ -1,7 +1,7 @@
 import type { ArgumentValidator, Json, JsonObject, ToolAdapter } from "./types.ts";
 import { GatewayError } from "./errors.ts";
 import { AccessPolicy } from "./policy.ts";
-import { ToolRegistry } from "./registry.ts";
+import { ToolRegistry,toolAlias } from "./registry.ts";
 import type { ApprovalQueue } from "./approvals.ts";
 import type { AuditSink } from "./audit.ts";
 
@@ -44,6 +44,8 @@ export class Gateway {
   #windowMs: number;
   #clock: ()=>number;
   #calls: number[]=[];
+  #aliases?:Map<string,string>;
+  #directIds:Set<string>;
 
   constructor(options: { registry: ToolRegistry; policy: AccessPolicy;
     adapters: ReadonlyMap<string, ToolAdapter>; validate: ArgumentValidator;
@@ -51,6 +53,7 @@ export class Gateway {
     audit?:AuditSink; maxCalls?:number; windowMs?:number; clock?:()=>number }) {
     this.#registry = options.registry;
     this.#policy = options.policy;
+    this.#directIds=new Set(options.policy.directIds());
     this.#adapters = new Map(options.adapters);
     this.#validate = options.validate;
     this.#maxConcurrent = options.maxConcurrent ?? 8;
@@ -74,6 +77,12 @@ export class Gateway {
   }
 
   listTools(directOnly=false){return this.#registry.listGranted(directOnly?this.#policy.directIds():this.#policy.discoverableIds());}
+  resolveAlias(alias:string,directOnly=false){
+    this.#aliases??=new Map(this.#policy.discoverableIds().map(id=>[toolAlias(id),id]));
+    const id=this.#aliases.get(alias);
+    if(!id||(directOnly&&!this.#directIds.has(id)))return undefined;
+    return this.#registry.get(id);
+  }
 
   /** Universal read-only capabilities must use a trusted read grant. */
   hasReadGrant(id: string): boolean { return this.#policy.effect(id) === "read"; }
@@ -86,9 +95,9 @@ export class Gateway {
   }
 
   async callTool(id: string, args: unknown, signal?: AbortSignal): Promise<Json> {
-    const start=this.#clock(); let outcome="ok";
+    const start=this.#clock(); let outcome="ok",dispatched=false;
     try {
-      const result=await this.#execute(id,args,signal);
+      const result=await this.#execute(id,args,signal,()=>{dispatched=true;});
       // Preserve MCP tool errors for callers while recording their failed outcome.
       if(result!==null&&typeof result==="object"&&!Array.isArray(result)&&result.isError===true)outcome="UPSTREAM_ERROR";
       return result;
@@ -96,11 +105,11 @@ export class Gateway {
     catch(error){outcome=error instanceof GatewayError?error.code:"UPSTREAM_ERROR";throw error;}
     finally{
       // Unknown identifiers are untrusted strings and are never logged.
-      try{this.#audit?.({profile:this.#profile,toolId:this.#policy.effect(id)?id:"[denied]",outcome,durationMs:Math.max(0,this.#clock()-start)});}catch{/* audit must not expose errors */}
+      try{this.#audit?.({profile:this.#profile,toolId:this.#policy.effect(id)?id:"[denied]",outcome,durationMs:Math.max(0,this.#clock()-start),dispatched});}catch{/* audit must not expose errors */}
     }
   }
 
-  async #execute(id:string,args:unknown,signal?:AbortSignal):Promise<Json>{
+  async #execute(id:string,args:unknown,signal:AbortSignal|undefined,onDispatch:()=>void):Promise<Json>{
     this.#policy.assertDiscoverable(id);
     if(signal?.aborted)throw new GatewayError("TIMEOUT","Tool call canceled");
     const tool = this.getToolSchema(id);
@@ -127,6 +136,7 @@ export class Gateway {
     this.#active++;
     const operation = Promise.resolve().then(() => {
       if(controller.signal.aborted)throw new GatewayError("TIMEOUT","Tool call canceled");
+      onDispatch();
       return adapter.call(tool.name, snapshot as JsonObject, controller.signal);
     })
       .then((result) => jsonSnapshot(result, MAX_OUTPUT_BYTES,

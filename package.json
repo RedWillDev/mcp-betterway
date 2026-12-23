@@ -16,7 +16,9 @@
     "benchmark": "node tests/benchmark.ts",
     "test:live": "node tests/live-web-search.ts",
     "test:codemode": "node --test --test-isolation=none tests/codemode.integration.ts",
-    "benchmark:codemode": "node tests/codemode-benchmark.ts"
+    "benchmark:codemode": "node tests/codemode-benchmark.ts",
+    "test:dashboard": "node --test --test-isolation=none tests/dashboard.integration.ts",
+    "test:load": "node tests/load.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",
@@ -29,6 +31,7 @@
     "@types/node": "24.10.1",
     "js-tiktoken": "1.0.21",
     "oxlint": "1.99.0",
+    "playwright": "1.66.1",
     "typescript": "6.0.3"
   }
 }

@@ -1,6 +1,6 @@
 # Architecture hybride MCP Betterway
 
-Statut : architecture cible. Le MVP implémente le noyau `src/core/`, les transports `src/mcp/` et les profils authentifiés. La phase 4 ajoute la recherche web universelle et la phase 5 le broker et le runtime Code Mode expérimental, activés explicitement par profil.
+Statut : architecture cible. Le MVP implémente le noyau `src/core/`, les transports `src/mcp/` et les profils authentifiés. La phase 4 ajoute la recherche web universelle, la phase 5 le broker et le runtime Code Mode expérimental opt-in, et la phase 6 le dashboard et l'observabilité locale.
 
 ## Objectifs
 
@@ -111,7 +111,7 @@ Instrumenter latence, volumes, erreurs, cache, taille de schéma, coût de conte
 - Gateway HTTP Streamable HTTP et/ou stdio selon les besoins. Évaluer Fastify sans imposer un framework non nécessaire.
 - Adapters de fournisseurs et profils déclaratifs.
 - Vitest ou runner de tests natif ; Docker durci pour prototype du runtime serveur, avec isolation de production évaluée séparément.
-- Interface d'administration React après validation du noyau.
+- Interface d'administration statique HTML/CSS/JavaScript desservie par le serveur HTTP local. Les API restent protégées par le jeton opérateur et le navigateur est testé avec Playwright/Chromium. Voir [administration](administration.md).
 
 Arborescence cible, non implémentée à ce stade :
 

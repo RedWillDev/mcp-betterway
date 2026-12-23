@@ -1,6 +1,6 @@
 # Feuille de route
 
-Le MVP, les outils universels et le prototype Code Mode expérimental intègrent les phases 0–5. Les cases ci-dessous correspondent aux fonctions vérifiées localement. Le contrôle CI précède la fusion dans main.
+Le MVP, les outils universels, le prototype Code Mode expérimental et l'administration locale intègrent les phases 0–6. Les cases ci-dessous correspondent aux fonctions vérifiées localement. Le contrôle CI précède la fusion dans main.
 
 ## Phase 0 — Base de développement
 
@@ -72,10 +72,12 @@ Le MVP, les outils universels et le prototype Code Mode expérimental intègrent
 
 ## Phase 6 — Administration et optimisation
 
-- [ ] Dashboard (catalogue, groupes, politiques, santé, historique, coût).
-- [ ] Recommandations de visibilité à partir de mesures de fréquence/latence.
-- [ ] Paramètres de rétention, expiration des secrets, suivi des incidents.
-- [ ] Tests de charge, fiabilité et documentation opérateur.
+- [x] Dashboard (catalogue, groupes, politiques, santé, historique, coût).
+- [x] Recommandations de visibilité à partir de mesures de fréquence/latence.
+- [x] Paramètres de rétention, expiration des secrets, suivi des incidents.
+- [x] Tests de charge, fiabilité et documentation opérateur.
+
+**Avancement :** dashboard local authentifié, historique expurgé et métriques HTTP/outil/profil, coûts estimés réglables, recommandations manuelles, expiration des identifiants et incidents upstream avec récupération. Tests Chromium et charge reproductible de 1 000 appels sur 1 000 outils, optimisations mesurées de FTS et de résolution des alias. Voir [guide opérateur](administration.md).
 
 ## Surfaces de livraison proposées
 
