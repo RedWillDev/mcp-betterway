@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
+import { dirname,resolve } from "node:path";
 import { AccessPolicy } from "./core/policy.ts";
 import { toolId } from "./core/registry.ts";
 import type { Effect, ToolDefinition } from "./core/types.ts";
@@ -102,15 +103,20 @@ export function parseConfig(value:unknown):Config{
 }
 export function loadConfig(path:string):Config{
   if(statSync(path).size>1024*1024)throw new Error("Configuration exceeds 1 MiB");
-  return parseConfig(JSON.parse(readFileSync(path,"utf8")));
+  const config=parseConfig(JSON.parse(readFileSync(path,"utf8")));
+  // MCP clients may launch the same configuration from different project directories.
+  const base=dirname(resolve(path));
+  for(const server of Object.values(config.servers))if(server.transport==="stdio")server.cwd=resolve(base,server.cwd??".");
+  if(config.database!==":memory:")config.database=resolve(base,config.database);
+  return config;
 }
 export function policyFor(config:Config,profile:string):AccessPolicy{
   const p=config.profiles[profile];if(!p)throw new Error("Unknown profile");
   return new AccessPolicy(config.tools.filter(t=>t.groups.some(g=>p.groups.includes(g))&&!p.deny.includes(t.id)).map(t=>({toolId:t.id,effect:t.effect,direct:t.direct})));
 }
 /** Unknown upstream tools remain indexed but cannot become visible absent a trusted rule. */
-export function metadataFor(config:Config,server:string,tool:ToolDefinition):ToolDefinition{
-  const r=config.tools.find(t=>t.id===toolId(server,tool.name));
+export function metadataFor(config:Config,server:string,tool:ToolDefinition,rules?:ReadonlyMap<string,ToolRule>):ToolDefinition{
+  const id=toolId(server,tool.name),r=rules?rules.get(id):config.tools.find(t=>t.id===id);
   return {...tool,tags:r?.tags??[],groups:r?.groups??[]};
 }
 

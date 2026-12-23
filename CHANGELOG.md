@@ -1,0 +1,26 @@
+# MCP Betterway — v1.0.0
+
+Première release stable du gateway MCP local, en TypeScript avec Node.js 24 et le SDK MCP officiel.
+
+## Fonctionnalités
+
+- Agrégation de serveurs MCP stdio et Streamable HTTP, registre SQLite/FTS5, recherche progressive et surfaces native/discovery.
+- Profils, groupes et grants explicites, validation d'arguments, quotas, confirmations opérateur et audit expurgé.
+- Recherche web universelle Exa/Purili avec sélection explicite ou automatique, provenance et fallback opt-in.
+- Dashboard local authentifié, santé, catalogue, politiques, rétention, expiration des identifiants, incidents et observabilité.
+- Surface `codemode` expérimentale, opt-in, broker à capacités limitées et JavaScript QuickJS/Wasm exécuté dans un conteneur Docker éphémère.
+
+## Durcissement de la release
+
+- Image d'exécution Code Mode minimale et mise à jour, sans npm embarqué, scan Trivy sur les dépendances et paquets système.
+- Validation bornée des schémas d'entrée et de sortie, références locales acycliques, formats communs limités et exclusion des déclarations dangereuses.
+- Limite de taille des réponses HTTP décodées, catalogues paginés bornés, refus des curseurs répétitifs et limite de rafraîchissement concurrent.
+- Refus d'une invocation si le schéma du catalogue a changé entre validation et dispatch, et limites de connexions HTTP.
+- Résolution des chemins de configuration depuis son répertoire pour permettre le lancement de clients depuis différents workspaces.
+- Compatibilité vérifiée avec SDK MCP historique/moderne, Codex, Hermes et OpenCode. La CI valide tests, charge, Chromium, isolation Docker, scans de dépendances, image et historique Git ainsi que les tests Codex et OpenCode.
+
+## Installation et documentation
+
+Cloner le tag `v1.0.0`, utiliser Node.js 24 LTS et `npm ci`. Voir [README](README.md), [guide opérateur](docs/administration.md), [compatibilité](docs/compatibility.md) et [audit de sécurité](docs/security-audit.md).
+
+Le gateway HTTP reste local sur loopback. Une revue de sécurité indépendante reste requise avant une ouverture publique ou une utilisation multi-tenant à faible confiance, en particulier pour le Code Mode expérimental. La release GitHub distribue les sources du dépôt. Le projet reste privé sur npm et aucune licence de projet n'est attribuée sans décision du propriétaire.

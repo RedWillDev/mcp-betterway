@@ -28,7 +28,7 @@ export async function serveHttp(runtime:Runtime,auth:TokenAuth,port=runtime.conf
     const key=`${name}:${mode}`,handler=createMcpHandler(()=>buildServer(runtime.gateway(name),mode,runtime.webSearch(name),codeMode));
     handlers.set(key,handler);routes.set(key,toNodeHandler(handler,{maxRequestBodySize:128*1024}));
   }
-  const server=createServer({requestTimeout:20_000,headersTimeout:10_000,maxHeaderSize:8192},async(req,res)=>{
+  const server=createServer({requestTimeout:20_000,headersTimeout:10_000,maxHeaderSize:8192,keepAliveTimeout:5000},async(req,res)=>{
     const path=req.url??"",start=performance.now();
     const surface:HttpSurface=path==="/mcp/native"?"native":path==="/mcp/discovery"?"discovery":path==="/mcp/codemode"?"codemode":path==="/admin"||path.startsWith("/admin/")?"admin":"other";
     let recorded=false;
@@ -77,6 +77,8 @@ export async function serveHttp(runtime:Runtime,auth:TokenAuth,port=runtime.conf
       else res.end();
     }
   });
+  server.maxConnections=128;
+  server.maxRequestsPerSocket=1000;
   await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(port,"127.0.0.1",()=>{server.off("error",reject);resolve();});});
   const address=server.address();if(!address||typeof address==="string")throw new Error("Missing server address");
   return {port:address.port,async close(){await Promise.all([...handlers.values()].map(h=>h.close()));server.closeAllConnections();await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));}};

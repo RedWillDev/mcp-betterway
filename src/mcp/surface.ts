@@ -7,6 +7,7 @@ import type { JsonObject } from "../core/types.ts";
 import { toolAlias } from "../core/registry.ts";
 import { WEB_SEARCH_NAME, type WebSearchRouter } from "../core/web-search.ts";
 import { CODE_MODE_TOOL, type CodeModeExecutor } from "../core/codemode.ts";
+import { VERSION } from "../version.ts";
 
 export type Mode="native"|"discovery"|"codemode";
 const objectSchema=(properties:JsonObject,required:string[])=>({type:"object" as const,properties,required,additionalProperties:false});
@@ -22,7 +23,7 @@ function requiredString(v:unknown){if(typeof v!=="string"||v.length>256)throw in
 
 /** Real MCP protocol surfaces; both call the same profile-bound Gateway. */
 export function buildServer(gateway:Gateway,mode:Mode,webSearch?:WebSearchRouter,codeMode?:CodeModeExecutor):Server{
-  const server=new Server({name:`mcp-betterway-${mode}`,version:"0.1.0"},{capabilities:{tools:{listChanged:false}}});
+  const server=new Server({name:`mcp-betterway-${mode}`,version:VERSION},{capabilities:{tools:{listChanged:false}}});
   const authorized=()=>gateway.listTools(mode!=="native");
   server.setRequestHandler("tools/list",async request=>{
     const universal=webSearch?.tool();
