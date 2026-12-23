@@ -8,8 +8,15 @@ export type UpstreamConfig = { transport:"stdio"; command:string; args:string[];
   { transport:"http"; url:string; tokenEnv?:string };
 export interface ToolRule { id:string; groups:string[]; tags:string[]; effect:Effect; direct:boolean }
 export interface ProfileConfig { groups:string[]; deny:string[]; tokenEnv?:string; maxCalls:number; maxConcurrent:number }
+export interface WebSearchProviderConfig {
+  id: string;
+  toolId: string;
+  adapter: "exa" | "purili";
+  estimatedCostMicrosUsd: number | null;
+}
+export interface WebSearchConfig { providers: WebSearchProviderConfig[]; allowFallback: boolean }
 export interface Config { servers:Record<string,UpstreamConfig>; tools:ToolRule[]; profiles:Record<string,ProfileConfig>;
-  pollIntervalMs:number; database:string; http:{port:number;adminTokenEnv?:string} }
+  pollIntervalMs:number; database:string; http:{port:number;adminTokenEnv?:string}; webSearch?: WebSearchConfig }
 
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ENV=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -27,7 +34,7 @@ function ruleId(v:unknown):string{const s=str(v,"tool id",193);const [server,nam
 
 /** Strict, bounded parser for an operator-supplied local config; rejects unknown fields. */
 export function parseConfig(value:unknown):Config{
-  const raw=rec(value,"configuration");keys(raw,["servers","tools","profiles","pollIntervalMs","database","http"],"configuration");
+  const raw=rec(value,"configuration");keys(raw,["servers","tools","profiles","pollIntervalMs","database","http","webSearch"],"configuration");
   const servers:Record<string,UpstreamConfig>=Object.create(null);
   for(const [name,v] of Object.entries(rec(raw.servers,"servers"))){
     id(name,"server name");const s=rec(v,"server");
@@ -57,7 +64,22 @@ export function parseConfig(value:unknown):Config{
   }
   if(Object.keys(profiles).length>64)throw new Error("Too many profiles");
   const h=rec(raw.http??{},"http");keys(h,["port","adminTokenEnv"],"http");
-  return {servers,tools,profiles,pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database:str(raw.database??":memory:","database",1024),http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)})}};
+  let webSearch: WebSearchConfig | undefined;
+  if(raw.webSearch!==undefined){
+    const search=rec(raw.webSearch,"webSearch");keys(search,["providers","allowFallback"],"webSearch");
+    if(search.allowFallback!==undefined&&typeof search.allowFallback!=="boolean")throw new Error("Invalid web search fallback flag");
+    const providers=arr(search.providers,v=>{
+      const p=rec(v,"web search provider");keys(p,["id","toolId","adapter","estimatedCostMicrosUsd"],"web search provider");
+      const providerId=id(p.id,"provider id");if(providerId==="auto")throw new Error("Reserved provider id");
+      const target=ruleId(p.toolId);
+      if(!tools.some(t=>t.id===target&&t.effect==="read"))throw new Error("Web search requires an explicit read tool rule");
+      if(p.adapter!=="exa"&&p.adapter!=="purili")throw new Error("Unknown web search adapter");
+      return {id:providerId,toolId:target,adapter:p.adapter,estimatedCostMicrosUsd:p.estimatedCostMicrosUsd==null?null:int(p.estimatedCostMicrosUsd,0,1_000_000_000,"estimated cost")} satisfies WebSearchProviderConfig;
+    },8);
+    if(!providers.length||new Set(providers.map(p=>p.id)).size!==providers.length||new Set(providers.map(p=>p.toolId)).size!==providers.length)throw new Error("Invalid or duplicate web search providers");
+    webSearch={providers,allowFallback:search.allowFallback===true};
+  }
+  return {servers,tools,profiles,pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database:str(raw.database??":memory:","database",1024),http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)})},...(webSearch?{webSearch}:{})};
 }
 export function loadConfig(path:string):Config{
   if(statSync(path).size>1024*1024)throw new Error("Configuration exceeds 1 MiB");

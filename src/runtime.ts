@@ -6,6 +6,7 @@ import { ApprovalQueue } from "./core/approvals.ts";
 import { AuditLog } from "./core/audit.ts";
 import { Upstreams } from "./mcp/upstream.ts";
 import { createValidator } from "./mcp/validator.ts";
+import { WebSearchRouter } from "./core/web-search.ts";
 
 /** One connection pool, catalog and policy-bound Gateway per configured identity. */
 export class Runtime {
@@ -15,14 +16,20 @@ export class Runtime {
   readonly upstreams:Upstreams;
   #registry:ToolRegistry;
   #gateways=new Map<string,Gateway>();
+  #webSearch=new Map<string,WebSearchRouter>();
   #closed=false;
   constructor(config:Config,enableApprovals=false){
     this.config=config;this.#registry=new ToolRegistry(config.database);
     this.upstreams=new Upstreams(config,this.#registry);
     const adapters=this.upstreams.adapters(), validate=createValidator();
-    for(const [profile,p] of Object.entries(config.profiles))this.#gateways.set(profile,new Gateway({profile,registry:this.#registry,policy:policyFor(config,profile),adapters,validate,maxCalls:p.maxCalls,maxConcurrent:p.maxConcurrent,approvals:enableApprovals?this.approvals:undefined,audit:this.audit.record}));
+    for(const [profile,p] of Object.entries(config.profiles)){
+      const gateway=new Gateway({profile,registry:this.#registry,policy:policyFor(config,profile),adapters,validate,maxCalls:p.maxCalls,maxConcurrent:p.maxConcurrent,approvals:enableApprovals?this.approvals:undefined,audit:this.audit.record});
+      this.#gateways.set(profile,gateway);
+      if(config.webSearch)this.#webSearch.set(profile,new WebSearchRouter(gateway,config.webSearch));
+    }
   }
   async start(){await this.upstreams.start();}
   gateway(profile:string):Gateway{const gateway=this.#gateways.get(profile);if(!gateway)throw new Error("Unknown profile");return gateway;}
+  webSearch(profile:string):WebSearchRouter|undefined{return this.#webSearch.get(profile);}
   async close(){if(this.#closed)return;this.#closed=true;await this.upstreams.close();this.#registry.close();}
 }

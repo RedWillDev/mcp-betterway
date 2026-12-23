@@ -75,6 +75,9 @@ export class Gateway {
 
   listTools(directOnly=false){return this.#registry.listGranted(directOnly?this.#policy.directIds():this.#policy.discoverableIds());}
 
+  /** Universal read-only capabilities must use a trusted read grant. */
+  hasReadGrant(id: string): boolean { return this.#policy.effect(id) === "read"; }
+
   getToolSchema(id: string) {
     this.#policy.assertDiscoverable(id);
     const tool = this.#registry.get(id);
@@ -84,7 +87,12 @@ export class Gateway {
 
   async callTool(id: string, args: unknown): Promise<Json> {
     const start=this.#clock(); let outcome="ok";
-    try { return await this.#execute(id,args); }
+    try {
+      const result=await this.#execute(id,args);
+      // Preserve MCP tool errors for callers while recording their failed outcome.
+      if(result!==null&&typeof result==="object"&&!Array.isArray(result)&&result.isError===true)outcome="UPSTREAM_ERROR";
+      return result;
+    }
     catch(error){outcome=error instanceof GatewayError?error.code:"UPSTREAM_ERROR";throw error;}
     finally{
       // Unknown identifiers are untrusted strings and are never logged.

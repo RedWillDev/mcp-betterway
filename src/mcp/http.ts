@@ -16,7 +16,7 @@ export async function serveHttp(runtime:Runtime,auth:TokenAuth,port=runtime.conf
   const handlers=new Map<string,ReturnType<typeof createMcpHandler>>();
   const routes=new Map<string,ReturnType<typeof toNodeHandler>>();
   for(const name of Object.keys(runtime.config.profiles))for(const mode of ["native","discovery"] as const){
-    const key=`${name}:${mode}`,handler=createMcpHandler(()=>buildServer(runtime.gateway(name),mode));
+    const key=`${name}:${mode}`,handler=createMcpHandler(()=>buildServer(runtime.gateway(name),mode,runtime.webSearch(name)));
     handlers.set(key,handler);routes.set(key,toNodeHandler(handler,{maxRequestBodySize:128*1024}));
   }
   const server=createServer({requestTimeout:20_000,headersTimeout:10_000,maxHeaderSize:8192},async(req,res)=>{

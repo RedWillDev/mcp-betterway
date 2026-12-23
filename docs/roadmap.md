@@ -1,6 +1,6 @@
 # Feuille de route
 
-Le MVP local intègre les phases 0–3. Les cases ci-dessous correspondent aux fonctions vérifiées localement. Le contrôle CI précède la fusion dans main.
+Le MVP et les outils universels intègrent les phases 0–4. Les cases ci-dessous correspondent aux fonctions vérifiées localement. Le contrôle CI précède la fusion dans main.
 
 ## Phase 0 — Base de développement
 
@@ -49,10 +49,12 @@ Le MVP local intègre les phases 0–3. Les cases ci-dessous correspondent aux f
 
 ## Phase 4 — Adaptateurs et outils universels
 
-- [ ] Définir contrat commun pour une capacité (recherche web en premier).
-- [ ] Connecter au moins deux adaptateurs simulés et un fournisseur réel autorisé.
-- [ ] Politique de routage explicable, provenance, coût et latence.
-- [ ] Tester refus, indisponibilité, fallback autorisé et préservation de fonctionnalités spécifiques.
+- [x] Définir contrat commun pour une capacité (recherche web en premier).
+- [x] Connecter au moins deux adaptateurs simulés et un fournisseur réel autorisé.
+- [x] Politique de routage explicable, provenance, coût et latence.
+- [x] Tester refus, indisponibilité, fallback autorisé et préservation de fonctionnalités spécifiques.
+
+**Avancement :** `universal.web_search` exposé sur les surfaces native et discovery, adaptateurs Exa et Purili vérifiés par deux fixtures MCP et par des appels Streamable HTTP publics réels. Routage à coût estimé, quota et audit partagés, provenance et latence par tentative, fallback optionnel limité à la lecture. Voir [contrat et tests](web-search.md).
 
 **Critère :** une requête sélectionne uniquement un fournisseur autorisé ; aucun fallback d'écriture non idempotente.
 

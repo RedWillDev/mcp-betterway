@@ -1,0 +1,24 @@
+{
+  "database": ":memory:",
+  "pollIntervalMs": 30000,
+  "servers": {
+    "exa": { "transport": "http", "url": "https://mcp.exa.ai/mcp" },
+    "purili": { "transport": "http", "url": "https://puri.li/mcp" }
+  },
+  "tools": [
+    { "id": "exa:web_search_exa", "groups": ["public_web"], "tags": ["search"], "effect": "read" },
+    { "id": "purili:web_search", "groups": ["public_web"], "tags": ["search"], "effect": "read" },
+    { "id": "purili:get_index_stats", "groups": ["public_web"], "tags": ["statistics"], "effect": "read" }
+  ],
+  "profiles": {
+    "researcher": { "groups": ["public_web"], "maxCalls": 20 },
+    "restricted": { "groups": [] }
+  },
+  "webSearch": {
+    "allowFallback": false,
+    "providers": [
+      { "id": "exa", "toolId": "exa:web_search_exa", "adapter": "exa", "estimatedCostMicrosUsd": 0 },
+      { "id": "purili", "toolId": "purili:web_search", "adapter": "purili", "estimatedCostMicrosUsd": 0 }
+    ]
+  }
+}
