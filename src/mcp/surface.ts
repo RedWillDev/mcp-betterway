@@ -3,10 +3,10 @@ import { Server } from "@modelcontextprotocol/server";
 import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import type { Gateway } from "../core/gateway.ts";
 import { GatewayError } from "../core/errors.ts";
-import type { RegisteredTool } from "../core/types.ts";
+import type { JsonObject, RegisteredTool } from "../core/types.ts";
 
 export type Mode="native"|"discovery";
-const objectSchema=(properties:Record<string,unknown>,required:string[])=>({type:"object" as const,properties,required,additionalProperties:false});
+const objectSchema=(properties:JsonObject,required:string[])=>({type:"object" as const,properties,required,additionalProperties:false});
 const metaTools=[
   {name:"search_tools",description:"Find authorized tools by keyword, with optional server or group filters.",inputSchema:objectSchema({query:{type:"string",maxLength:256},limit:{type:"integer",minimum:1,maximum:50},server:{type:"string"},group:{type:"string"}},["query"])},
   {name:"get_tool_schema",description:"Fetch the full schema of an authorized tool by its discovery id.",inputSchema:objectSchema({id:{type:"string"}},["id"])},

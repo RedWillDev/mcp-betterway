@@ -14,7 +14,7 @@ function transport(config:UpstreamConfig){
     const env=Object.fromEntries(config.envFrom.map(name=>[name,secret(name)]));
     return new StdioClientTransport({command:config.command,args:config.args,cwd:config.cwd,env,stderr:"ignore",maxBufferSize:4*1024*1024});
   }
-  const headers=config.tokenEnv?{Authorization:`Bearer ${secret(config.tokenEnv)}`}:{ };
+  const headers:Record<string,string>=config.tokenEnv?{Authorization:`Bearer ${secret(config.tokenEnv)}`}:{ };
   return new StreamableHTTPClientTransport(new URL(config.url),{requestInit:{headers,redirect:"error"}});
 }
 
@@ -63,7 +63,11 @@ export class Upstreams{
     const s=this.#states.get(server);if(!s?.client||s.state!=="ready")throw new Error("Upstream unavailable");
     const result=await s.client.callTool({name,arguments:args},{signal,timeout:TIMEOUT});
     // Drop protocol metadata rather than making it model-visible. Preserve result content and isError.
-    const content=result.content.map(({_meta:_,...item})=>item);
+    const content=result.content.map(item=>{
+      const copy={...item};
+      delete copy._meta;
+      return copy;
+    });
     return JSON.parse(JSON.stringify({content,structuredContent:result.structuredContent,isError:result.isError})) as Json;
   }
   async close(){this.#closed=true;clearInterval(this.#timer);await Promise.all([...this.#states.values()].map(s=>s.pending));await Promise.all([...this.#states.values()].map(s=>s.client?.close().catch(()=>{})));}

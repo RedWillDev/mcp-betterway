@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
+import { Server, createMcpHandler } from "@modelcontextprotocol/server";
+import { toNodeHandler } from "@modelcontextprotocol/node";
 import { Client,StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { parseConfig,TokenAuth } from "../src/config.ts";
@@ -38,6 +42,7 @@ test("real stdio MCP gateway exposes both upstreams and rejects cross-profile ca
 
 test("authenticated HTTP native/discovery share quotas and operator approval, catalog refreshes",{timeout:60_000},async()=>{
   const cfg=config();cfg.profiles.developer.tokenEnv="DEV_TOKEN";cfg.profiles.researcher.tokenEnv="RESEARCH_TOKEN";cfg.http.adminTokenEnv="ADMIN_TOKEN";
+  cfg.profiles.developer.maxCalls=2;
   cfg.tools.push({id:"alpha:recent_note",effect:"read",groups:["operator"],tags:["note"],direct:false});
   const dev="D".repeat(32),res="R".repeat(32),admin="A".repeat(32);
   const runtime=new Runtime(cfg,true);await runtime.start();
@@ -61,12 +66,52 @@ test("authenticated HTTP native/discovery share quotas and operator approval, ca
     assert.equal((await pending.json())[0].arguments.text,"note");
     const approval=await fetch(`${base}/admin/approvals/${requestId}/approve`,{method:"POST",headers:{Authorization:`Bearer ${admin}`}});assert.equal(approval.status,200);
     const saved=await c.callTool({name:"call_tool",arguments:{id:"alpha:write_note",arguments:{text:"note"}}});assert.equal(body(saved),"Note saved");
-    await runtime.upstreams.refresh("alpha");
+    // The polling interval is 30 s: the catalog must refresh via notification.
+    for(let i=0;i<100&&!runtime.gateway("developer").searchTools("recent_note").some(t=>t.id==="alpha:recent_note");i++)await delay(20);
     const note=await c.callTool({name:"call_tool",arguments:{id:"alpha:recent_note",arguments:{}}});assert.equal(body(note),"note");
     const replay=await c.callTool({name:"call_tool",arguments:{id:"alpha:write_note",arguments:{text:"note"}}});assert.equal(replay.isError,true);
+    const echo=native.tools.find(t=>t.description?.includes("Echo text"));assert.ok(echo);
+    const quota=await n.callTool({name:echo.name,arguments:{text:"rate limit"}});assert.equal(quota.isError,true);assert.match(body(quota),/RATE_LIMIT/);
     const audit=await fetch(`${base}/admin/audit`,{headers:{Authorization:`Bearer ${admin}`}});assert.equal(audit.status,200);assert.ok(!(await audit.text()).includes('"text":"note"'));
   }finally{
     await Promise.all([c.close().catch(()=>{}),r.close().catch(()=>{}),n.close().catch(()=>{})]);
     await http?.close();await runtime.close();
+  }
+});
+
+test("HTTP upstream is negotiated, paginated, called and removed on refresh failure",{timeout:40_000},async()=>{
+  const handler=createMcpHandler(()=>{
+    const server=new Server({name:"http-fixture",version:"1.0.0"},{capabilities:{tools:{}}});
+    const inputSchema={type:"object" as const,properties:{text:{type:"string"}},required:["text"]};
+    server.setRequestHandler("tools/list",async({params})=>params?.cursor
+      ?{tools:[{name:"second",inputSchema}]}
+      :{tools:[{name:"echo",inputSchema}],nextCursor:"second"});
+    server.setRequestHandler("tools/call",async({params})=>({content:[{type:"text",text:`http:${params.arguments?.text}`}]}));
+    return server;
+  });
+  const route=toNodeHandler(handler);
+  let available=true;
+  const upstream=createServer((req,res)=>{
+    if(!available){res.writeHead(503).end();return;}
+    void route(req,res);
+  });
+  await new Promise<void>(resolve=>upstream.listen(0,"127.0.0.1",resolve));
+  const address=upstream.address();assert.ok(address&&typeof address!=="string");
+  const cfg=config();cfg.servers.alpha={transport:"http",url:`http://127.0.0.1:${address.port}/mcp`};
+  cfg.tools.push({id:"alpha:second",effect:"read",groups:["core"],tags:[],direct:false});
+  const runtime=new Runtime(cfg);
+  try{
+    await runtime.start();
+    assert.equal(runtime.upstreams.health().find(h=>h.server==="alpha")?.tools,2);
+    const gateway=runtime.gateway("developer");
+    assert.equal(gateway.searchTools("second")[0].id,"alpha:second");
+    const result=await gateway.callTool("alpha:echo",{text:"hello"});
+    assert.deepEqual(result,{content:[{type:"text",text:"http:hello"}]});
+    available=false;await runtime.upstreams.refresh("alpha");
+    assert.equal(gateway.searchTools("echo").length,0);
+    assert.equal(runtime.upstreams.health().find(h=>h.server==="alpha")?.state,"offline");
+  }finally{
+    await runtime.close();await handler.close();upstream.closeAllConnections();
+    await new Promise<void>((resolve,reject)=>upstream.close(err=>err?reject(err):resolve()));
   }
 });

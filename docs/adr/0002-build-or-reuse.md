@@ -1,7 +1,7 @@
 # ADR 0002 — Fork, réutilisation de composants ou développement propre
 
 Date : 2026-12-23
-Statut : choix de prototypage, révisable après comparaison fonctionnelle.
+Statut : retenu pour le MVP, révisable après comparaison fonctionnelle.
 
 ## Recherche
 
@@ -22,6 +22,8 @@ Conserver ce dépôt propre et indépendant pour le registre, les règles de vis
 Un backend existant (ContextForge, MCPX, MetaMCP communautaire) peut rester une alternative à intégrer si un test prouve qu'il évite du travail sans sacrifier nos trois modes et notre contrôle des permissions. Ne pas décider selon la seule popularité GitHub.
 
 ## Sources et limites
+
+Implémentation MVP vérifiée : SDK TypeScript officiel (`client`, `core`, `server` 2.6.0 et `node` 2.1.3, Apache-2.0), Ajv 8.20.0 (MIT) pour JSON Schema, SQLite/FTS5 intégré à Node. Le SDK fournit la négociation, les transports et la pagination. Les outils de développement Oxlint et js-tiktoken sont également réutilisés sous licence MIT. Cette composition apporte les fonctions nécessaires sans fork de gateway complet. Voir [SDK v2](https://github.com/modelcontextprotocol/typescript-sdk), [connexion client](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/docs/clients/connect.md) et [Ajv](https://github.com/ajv-validator/ajv).
 
 - [Architecture ContextForge](https://ibm.github.io/mcp-context-forge/architecture/)
 - [Licence ContextForge](https://github.com/IBM/mcp-context-forge/blob/main/LICENSE)
