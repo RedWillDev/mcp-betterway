@@ -1,0 +1,18 @@
+{
+  "database": ":memory:",
+  "pollIntervalMs": 30000,
+  "servers": {
+    "alpha": { "transport": "stdio", "command": "node", "args": ["src/fixtures/upstream.ts", "alpha"] },
+    "beta": { "transport": "stdio", "command": "node", "args": ["src/fixtures/upstream.ts", "beta"] }
+  },
+  "tools": [
+    { "id": "alpha:echo", "groups": ["core"], "tags": ["text"], "effect": "read", "direct": true },
+    { "id": "beta:echo", "groups": ["research"], "tags": ["text"], "effect": "read" },
+    { "id": "alpha:write_note", "groups": ["operator"], "effect": "write" }
+  ],
+  "profiles": {
+    "developer": { "groups": ["core", "operator"], "maxCalls": 120 },
+    "researcher": { "groups": ["research"], "maxCalls": 60 }
+  },
+  "http": { "port": 8765 }
+}

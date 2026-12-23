@@ -43,6 +43,7 @@ L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas 
 - [Feuille de route et critères d'acceptation](docs/roadmap.md)
 - [Protocole de benchmark comparatif](docs/benchmark.md)
 - [Instructions de contribution pour les agents](AGENTS.md)
+- [Environnement de développement Docker](docs/development-container.md)
 
 ## Choix proposés
 

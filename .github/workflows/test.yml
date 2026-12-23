@@ -12,5 +12,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Record bootstrap lockfile for review
+        run: node -e "const b=require('node:fs').readFileSync('package-lock.json').toString('base64');for(let i=0;i<b.length;i+=1500)console.log('LOCKFILE_CHUNK '+b.slice(i,i+1500))"
+      - run: npm run typecheck
       - run: npm test
       - run: npm run demo
