@@ -1,0 +1,96 @@
+import type { ArgumentValidator, Json, JsonObject, ToolAdapter } from "./types.ts";
+import { GatewayError } from "./errors.ts";
+import { AccessPolicy } from "./policy.ts";
+import { ToolRegistry } from "./registry.ts";
+
+const MAX_INPUT_BYTES = 64 * 1024;
+const MAX_OUTPUT_BYTES = 256 * 1024;
+
+function jsonSnapshot(value: unknown, limit: number, error: GatewayError): Json {
+  try {
+    const active = new Set<object>();
+    const inspect = (v: unknown, depth: number): void => {
+      if (depth > 64) throw error;
+      if (v === null || typeof v === "string" || typeof v === "boolean" ||
+        (typeof v === "number" && Number.isFinite(v))) return;
+      if (typeof v !== "object" || !v || active.has(v)) throw error;
+      if (!Array.isArray(v) && ![Object.prototype, null].includes(Object.getPrototypeOf(v))) throw error;
+      active.add(v);
+      for (const entry of Object.values(v)) inspect(entry, depth + 1);
+      active.delete(v);
+    };
+    inspect(value, 0);
+    const text = JSON.stringify(value);
+    if (Buffer.byteLength(text) > limit) throw error;
+    return JSON.parse(text) as Json;
+  } catch { throw error; }
+}
+
+/** Shared core for future native, discovery and code-mode surfaces. Local process only. */
+export class Gateway {
+  #registry: ToolRegistry;
+  #policy: AccessPolicy;
+  #adapters: ReadonlyMap<string, ToolAdapter>;
+  #validate: ArgumentValidator;
+  #maxConcurrent: number;
+  #timeoutMs: number;
+  #active = 0;
+
+  constructor(options: { registry: ToolRegistry; policy: AccessPolicy;
+    adapters: ReadonlyMap<string, ToolAdapter>; validate: ArgumentValidator;
+    maxConcurrent?: number; timeoutMs?: number }) {
+    this.#registry = options.registry;
+    this.#policy = options.policy;
+    this.#adapters = new Map(options.adapters);
+    this.#validate = options.validate;
+    this.#maxConcurrent = options.maxConcurrent ?? 8;
+    this.#timeoutMs = options.timeoutMs ?? 10_000;
+    if (!Number.isInteger(this.#maxConcurrent) || this.#maxConcurrent < 1 || this.#maxConcurrent > 64 ||
+        !Number.isInteger(this.#timeoutMs) || this.#timeoutMs < 1 || this.#timeoutMs > 120_000) {
+      throw new Error("Invalid gateway limits");
+    }
+  }
+
+  searchTools(query: string, limit = 10) {
+    return this.#registry.search(query, this.#policy.discoverableIds(), limit);
+  }
+
+  getToolSchema(id: string) {
+    this.#policy.assertDiscoverable(id);
+    const tool = this.#registry.get(id);
+    if (!tool) throw new GatewayError("NOT_AVAILABLE", "Tool not available");
+    return tool;
+  }
+
+  async callTool(id: string, args: unknown): Promise<Json> {
+    this.#policy.assertCallable(id);
+    const tool = this.getToolSchema(id);
+    const adapter = this.#adapters.get(tool.server);
+    if (!adapter) throw new GatewayError("NOT_AVAILABLE", "Tool not available");
+    const invalid = new GatewayError("INVALID_ARGUMENTS", "Arguments do not match tool input schema or exceed limits");
+    const snapshot = jsonSnapshot(args, MAX_INPUT_BYTES, invalid);
+    if (snapshot === null || Array.isArray(snapshot) || typeof snapshot !== "object") throw invalid;
+    let valid = false;
+    try { valid = this.#validate(tool.inputSchema, snapshot) === true; } catch { /* fail closed */ }
+    if (!valid) throw invalid;
+    if (this.#active >= this.#maxConcurrent) throw new GatewayError("BUSY", "Too many active calls");
+
+    // Keep timed-out calls counted until the adapter actually settles. Never retry automatically.
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    this.#active++;
+    const operation = Promise.resolve().then(() => adapter.call(tool.name, snapshot as JsonObject, controller.signal))
+      .then((result) => jsonSnapshot(result, MAX_OUTPUT_BYTES,
+        new GatewayError("OUTPUT_TOO_LARGE", "Tool result exceeds limits or is not JSON")),
+        () => { throw new GatewayError("UPSTREAM_ERROR", "Tool call failed"); })
+      .finally(() => { this.#active--; });
+    const deadline = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => {
+        reject(new GatewayError("TIMEOUT", "Tool call timed out; cancellation requested"));
+        controller.abort();
+      }, this.#timeoutMs);
+    });
+    try { return await Promise.race([operation, deadline]); }
+    finally { clearTimeout(timeout); }
+  }
+}

@@ -1,6 +1,6 @@
 # Feuille de route
 
-Toutes les étapes ci-dessous sont à réaliser. Le dépôt ne contient pas encore d'implémentation de production.
+Le noyau local initial a été implémenté et testé. Il ne contient pas encore d'implémentation MCP réseau ou de production.
 
 ## Phase 0 — Base de développement
 
@@ -11,6 +11,8 @@ Toutes les étapes ci-dessous sont à réaliser. Le dépôt ne contient pas enco
 
 **Critère :** une installation reproductible et une CI exécutant des tests unitaires.
 
+**Avancement :** Node.js 24.15.0, Git et SQLite/FTS5 vérifiés. Tests TypeScript natifs sans dépendances externes. Le SDK, le type-check statique, le linter et la CI distante restent à valider.
+
 ## Phase 1 — MCP Gateway et registre
 
 - [ ] Connexions amont MCP et lifecycle, capacités, transport, health checks.
@@ -18,6 +20,8 @@ Toutes les étapes ci-dessous sont à réaliser. Le dépôt ne contient pas enco
 - [ ] Registre SQLite, invalidation de cache, pagination et métriques.
 - [ ] Gateway MCP exposant les outils autorisés via une interface standards.
 - [ ] Pipeline de validation/politique minimal (deny by default).
+
+**Avancement :** registre SQLite avec namespaces et remplacement transactionnel de snapshots ; FTS synchronisé ; modèle de grants explicites et appel filtré dans le noyau. Aucun lifecycle de connexion MCP, polling, pagination amont, métrique ni validateur JSON Schema général n'est encore implémenté.
 
 **Critère :** deux serveurs MCP de test exposent des outils homonymes sans collision ; appels et erreurs propagés correctement ; changement de catalogue observé.
 
@@ -28,6 +32,8 @@ Toutes les étapes ci-dessous sont à réaliser. Le dépôt ne contient pas enco
 - [ ] Cache et tailles des réponses bornées ; mesure des tokens.
 - [ ] Recherche sémantique optionnelle après mesure du baseline lexical.
 
+**Avancement :** moteur lexical FTS5 et méthodes `searchTools`, `getToolSchema`, `callTool` testées en processus local. Exposition de ces méthodes comme outils MCP à venir ; recherche par tags/groupes, caches et mesure de tokens restent à ajouter.
+
 **Critère :** catalogue synthétique de 1 000 outils, recherche pertinente sur un corpus de requêtes et aucune fuite de description d'un outil interdit.
 
 ## Phase 3 — Profils et politiques
@@ -36,6 +42,8 @@ Toutes les étapes ci-dessous sont à réaliser. Le dépôt ne contient pas enco
 - [ ] Validation par opération et confirmations avant effets sensibles.
 - [ ] Audit expurgé, tests d'escalade et séparation des utilisateurs.
 - [ ] Exposer les surfaces native et discovery.
+
+**Avancement :** politique locale explicite et deny-by-default ; appels d'écriture bloqués tant qu'aucun système d'approbation n'existe. Bornes simples d'arguments, de sortie, de concurrence et d'attente. Identités, profils authentifiés, quotas cumulés et audit restent à faire.
 
 **Critère :** la découverte, l'appel direct et l'appel via wrapper appliquent exactement les mêmes restrictions.
 

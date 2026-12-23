@@ -2,7 +2,18 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **État : phase de conception (23 décembre 2026).** Ce dépôt recueille les travaux d'architecture et les décisions de conception. Le gateway, les adaptateurs, la sandbox et le Code Mode ne sont pas encore implémentés. Les exemples de configuration et d'API sont des propositions, pas des interfaces fonctionnelles.
+> **État : prototype local du noyau (23 décembre 2026).** Le registre SQLite/FTS5, les permissions explicites, la découverte et l'appel via des adaptateurs simulés sont implémentés et testés. Aucun transport MCP réel, serveur réseau, Code Mode ou sandbox serveur n'est encore fourni. Les chemins MCP ci-dessous restent des propositions.
+
+## Tester le prototype
+
+Node.js 24 est nécessaire (TypeScript exécuté nativement et `node:sqlite`). Aucune dépendance npm externe n'est requise pour le noyau actuel.
+
+```bash
+npm test
+npm run demo
+```
+
+La démonstration utilise deux serveurs simulés (`alpha` et `beta`) et une politique administrateur locale. Elle montre la découverte filtrée, le schéma et l'appel d'un outil. Les opérations d'écriture échouent volontairement. Le validateur de démonstration ne prend en charge que le schéma exact des fixtures ; il ne valide pas les JSON Schemas de serveurs réels.
 
 ## Architecture retenue
 
@@ -27,6 +38,7 @@ L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas 
 
 - [Architecture hybride et registre](docs/architecture.md)
 - [Décision : Code Mode client ou agrégateur](docs/adr/0001-code-mode.md)
+- [Décision : fork, réutilisation ou développement propre](docs/adr/0002-build-or-reuse.md)
 - [Sandbox et modèle de sécurité](docs/sandbox.md)
 - [Feuille de route et critères d'acceptation](docs/roadmap.md)
 - [Protocole de benchmark comparatif](docs/benchmark.md)
@@ -34,6 +46,6 @@ L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas 
 
 ## Choix proposés
 
-TypeScript / Node.js (version LTS compatible à confirmer), SDK MCP officiel, SQLite et FTS5, adaptateurs de fournisseurs et runtime d'exécution séparé. Docker est une piste de prototypage et non une garantie d'isolation de production.
+TypeScript / Node.js 24 LTS (24.15.0 testé), SQLite et FTS5 en service dans le prototype. Le SDK MCP officiel v2, les adaptateurs de fournisseurs et le runtime d'exécution séparé restent à intégrer. Docker est une piste de prototypage et non une garantie d'isolation de production.
 
 Les choix sont révisables en fonction des mesures. Aucune clé API, configuration personnelle ni donnée privée ne doit être commise dans ce dépôt public.

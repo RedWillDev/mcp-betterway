@@ -1,6 +1,6 @@
 # Architecture hybride MCP Betterway
 
-Statut : conception. Les identifiants, schémas et chemins ci-dessous sont des propositions internes.
+Statut : conception cible, avec un premier noyau local dans `src/core/`. Le registre SQLite/FTS5, la politique locale explicite et les appels vers fixtures ont été testés. Les chemins MCP, les profils authentifiés, le broker et le runtime d'exécution restent des propositions.
 
 ## Objectifs
 

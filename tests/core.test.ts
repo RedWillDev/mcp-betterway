@@ -1,0 +1,157 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ToolRegistry, toolId } from "../src/core/registry.ts";
+import { AccessPolicy } from "../src/core/policy.ts";
+import { Gateway } from "../src/core/gateway.ts";
+import { GatewayError } from "../src/core/errors.ts";
+import type { Grant, ToolAdapter } from "../src/core/types.ts";
+import { demoAdapter, demoTools, demoValidator } from "../src/fixtures/demo-tools.ts";
+
+const withRegistry = async (fn: (registry: ToolRegistry) => unknown | Promise<unknown>) => {
+  const registry = new ToolRegistry();
+  try {
+    registry.replaceServer("alpha", demoTools);
+    registry.replaceServer("beta", demoTools);
+    await fn(registry);
+  } finally { registry.close(); }
+};
+
+function makeGateway(registry: ToolRegistry, grants: Grant[], adapter = demoAdapter,
+  options: { maxConcurrent?: number; timeoutMs?: number } = {}) {
+  return new Gateway({registry, policy: new AccessPolicy(grants),
+    adapters: new Map<string, ToolAdapter>([["alpha", adapter], ["beta", adapter]]),
+    validate: demoValidator, ...options});
+}
+const read: Grant = {toolId: "alpha:echo", effect: "read"};
+const code = (expected: string) => (error: unknown) => error instanceof GatewayError && error.code === expected;
+
+test("homonymous tools are namespaced; server deletion is isolated", () => withRegistry((registry) => {
+  assert.notEqual(toolId("alpha", "echo"), toolId("beta", "echo"));
+  assert.equal(registry.get("alpha:echo")?.server, "alpha");
+  assert.equal(registry.get("beta:echo")?.server, "beta");
+  registry.replaceServer("alpha", []);
+  assert.equal(registry.get("alpha:echo"), undefined);
+  assert.ok(registry.get("beta:echo"));
+}));
+
+test("invalid snapshot keeps the previous catalog intact", () => withRegistry((registry) => {
+  assert.throws(() => registry.replaceServer("alpha", [demoTools[0], demoTools[0]]));
+  assert.ok(registry.get("alpha:uppercase"));
+  assert.throws(() => registry.replaceServer("alpha", [{name: "bad", inputSchema: {type: "string"}}]));
+  assert.ok(registry.get("alpha:echo"));
+}));
+
+test("FTS only returns authorized tools and reflects replacement", () => withRegistry((registry) => {
+  const gateway = makeGateway(registry, [read]);
+  assert.deepEqual(gateway.searchTools("text").map(t => t.id), ["alpha:echo"]);
+  assert.equal(gateway.searchTools("uppercase").length, 0);
+  registry.replaceServer("alpha", [demoTools[1]]);
+  assert.equal(gateway.searchTools("text").length, 0);
+  assert.equal(registry.search("text", ["beta:echo"]).length, 1);
+}));
+
+test("search escapes FTS syntax and enforces bounded parameters", () => withRegistry((registry) => {
+  const gateway = makeGateway(registry, [read]);
+  assert.doesNotThrow(() => gateway.searchTools('"text": OR (echo*)'));
+  assert.throws(() => gateway.searchTools("text", 500));
+  assert.throws(() => gateway.searchTools("a".repeat(257)));
+}));
+
+test("ungranted tools cannot be discovered, inspected, or called", () => withRegistry(async (registry) => {
+  let invocations = 0;
+  const gateway = makeGateway(registry, [], {async call(){ invocations++; return null; }});
+  assert.deepEqual(gateway.searchTools("text"), []);
+  assert.throws(() => gateway.getToolSchema("alpha:echo"), code("NOT_AVAILABLE"));
+  await assert.rejects(gateway.callTool("alpha:echo", {text: "test"}), code("NOT_AVAILABLE"));
+  assert.equal(invocations, 0);
+}));
+
+test("trusted read grant receives exact schema and routes only to its server", () => withRegistry(async (registry) => {
+  const gateway = makeGateway(registry, [read]);
+  assert.deepEqual(gateway.getToolSchema(read.toolId).inputSchema, demoTools[0].inputSchema);
+  assert.deepEqual(await gateway.callTool(read.toolId, {text: "hello"}), {text: "hello"});
+  await assert.rejects(gateway.callTool("beta:echo", {text: "hello"}), code("NOT_AVAILABLE"));
+}));
+
+test("homonymous calls target their own upstream adapter", () => withRegistry(async (registry) => {
+  const gateway = new Gateway({registry, policy:new AccessPolicy([read,{toolId:"beta:echo",effect:"read"}]),
+    adapters:new Map<string,ToolAdapter>([
+      ["alpha",{async call(name){return {server:"alpha",name};}}],
+      ["beta",{async call(name){return {server:"beta",name};}}],
+    ]),validate:demoValidator});
+  assert.deepEqual(await gateway.callTool("alpha:echo",{text:"test"}),{server:"alpha",name:"echo"});
+  assert.deepEqual(await gateway.callTool("beta:echo",{text:"test"}),{server:"beta",name:"echo"});
+}));
+
+test("SQLite catalog and FTS survive re-opening the database", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mcp-betterway-test-"));
+  const file = join(dir,"registry.sqlite");
+  try {
+    let registry = new ToolRegistry(file);
+    try { registry.replaceServer("alpha", demoTools); } finally { registry.close(); }
+    registry = new ToolRegistry(file);
+    try {
+      assert.equal(registry.get(read.toolId)?.name,"echo");
+      assert.equal(registry.search("text",[read.toolId]).length,1);
+    } finally { registry.close(); }
+  } finally { rmSync(file,{force:true}); rmdirSync(dir); }
+});
+
+test("write and destructive calls fail closed even with a grant", () => withRegistry(async (registry) => {
+  let invocations = 0;
+  const gateway = makeGateway(registry,[{toolId:read.toolId,effect:"write"},{toolId:"beta:echo",effect:"destructive"}],
+    {async call(){ invocations++; return null; }});
+  await assert.rejects(gateway.callTool(read.toolId, {text:"test"}), code("APPROVAL_REQUIRED"));
+  await assert.rejects(gateway.callTool("beta:echo", {text:"test"}), code("APPROVAL_REQUIRED"));
+  assert.equal(invocations, 0);
+}));
+
+test("invalid and oversized inputs never reach adapter", () => withRegistry(async (registry) => {
+  let invocations = 0;
+  const gateway = makeGateway(registry, [read], { async call(){ invocations++; return null; } });
+  for (const args of [null, [], {}, {text: 42}, {text: "ok",extra:true}, {text:"x".repeat(80_000)}]) {
+    await assert.rejects(gateway.callTool(read.toolId,args), code("INVALID_ARGUMENTS"));
+  }
+  assert.equal(invocations, 0);
+}));
+
+test("unsupported schemas are rejected by fixture validator", () => withRegistry(async (registry) => {
+  registry.replaceServer("alpha", [{name:"echo",inputSchema:{type:"object",additionalProperties:true}}]);
+  await assert.rejects(makeGateway(registry,[read]).callTool(read.toolId,{text:"test"}), code("INVALID_ARGUMENTS"));
+}));
+
+test("oversized outputs and sensitive upstream error messages are not returned", () => withRegistry(async (registry) => {
+  const big = makeGateway(registry, [read], {async call(){return "x".repeat(300_000);}});
+  await assert.rejects(big.callTool(read.toolId,{text:"test"}), code("OUTPUT_TOO_LARGE"));
+  const failing = makeGateway(registry, [read], {async call(){throw new Error("sentinel-sensitive");}});
+  await assert.rejects(failing.callTool(read.toolId,{text:"test"}), (error: unknown) =>
+    error instanceof GatewayError && error.code === "UPSTREAM_ERROR" && !error.message.includes("sentinel-sensitive"));
+}));
+
+test("timed-out operation retains concurrency slot until settled", () => withRegistry(async (registry) => {
+  let finish: (() => void) | undefined;
+  let signal: AbortSignal | undefined;
+  const gateway = makeGateway(registry, [read], { async call(_n,_a,s){
+    signal=s; await new Promise<void>(resolve => {finish=resolve;}); return null;
+  }}, {maxConcurrent:1, timeoutMs:15});
+  await assert.rejects(gateway.callTool(read.toolId,{text:"test"}), code("TIMEOUT"));
+  assert.ok(signal?.aborted);
+  await assert.rejects(gateway.callTool(read.toolId,{text:"test"}), code("BUSY"));
+  finish?.();
+  await new Promise(resolve => setImmediate(resolve));
+}));
+
+test("search across 1000 synthetic tools does not expose ungranted definitions", async () => {
+  const registry = new ToolRegistry();
+  try {
+    registry.replaceServer("bulk", Array.from({length: 1000}, (_, i) => ({
+      name: `tool_${i}`, description: i===734 ? "unique weather forecast" : "weather synthetic", inputSchema:{type:"object"},
+    })));
+    const result = registry.search("unique weather", ["bulk:tool_734","bulk:tool_1"], 10);
+    assert.equal(result[0].id, "bulk:tool_734");
+    assert.equal(result.length, 2);
+  } finally {registry.close();}
+});
