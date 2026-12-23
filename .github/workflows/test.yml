@@ -18,3 +18,9 @@ jobs:
       - run: npm test
       - run: npm run demo
       - run: npm run benchmark
+      - name: Build isolated Code Mode image
+        run: |
+          docker build -t betterway-codemode:ci sandbox
+          echo "BETTERWAY_SANDBOX_IMAGE=$(docker image inspect betterway-codemode:ci --format '{{.Id}}')" >> "$GITHUB_ENV"
+      - run: npm run test:codemode
+      - run: npm run benchmark:codemode

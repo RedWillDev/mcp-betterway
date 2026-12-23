@@ -12,9 +12,11 @@
     "demo": "node src/demo.ts",
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src tests",
+    "lint": "oxlint src tests sandbox/runner.mjs",
     "benchmark": "node tests/benchmark.ts",
-    "test:live": "node tests/live-web-search.ts"
+    "test:live": "node tests/live-web-search.ts",
+    "test:codemode": "node --test --test-isolation=none tests/codemode.integration.ts",
+    "benchmark:codemode": "node tests/codemode-benchmark.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",

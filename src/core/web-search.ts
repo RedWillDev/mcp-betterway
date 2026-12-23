@@ -126,7 +126,7 @@ export class WebSearchRouter {
     }}};
   }
 
-  async search(args: unknown): Promise<SearchResult> {
+  async search(args: unknown, signal?: AbortSignal): Promise<SearchResult> {
     const input = record(args);
     if(!input || Object.keys(input).some(key => !["query", "limit", "provider"].includes(key)) ||
       typeof input.query !== "string" || !input.query.trim() || input.query.length > 500 ||
@@ -146,12 +146,12 @@ export class WebSearchRouter {
       const start = performance.now();
       const attempt = {provider: provider.id, toolId: provider.toolId, estimatedCostMicrosUsd: provider.estimatedCostMicrosUsd};
       try {
-        const raw = await this.#gateway.callTool(provider.toolId, providerArguments(provider.adapter, query, limit));
+        const raw = await this.#gateway.callTool(provider.toolId, providerArguments(provider.adapter, query, limit),signal);
         const results = normalize(provider.adapter, raw, limit);
         attempts.push({...attempt, durationMs: Math.round(performance.now()-start), outcome: "ok"});
         return {provider: provider.id, toolId: provider.toolId, reason: attempts.length > 1 ? "fallback" : automatic ? "configured_cost" : "explicit", results, attempts};
       } catch(error) {
-        if(!(error instanceof GatewayError) || !fallbackCodes.has(error.code)) throw error;
+        if(signal?.aborted || !(error instanceof GatewayError) || !fallbackCodes.has(error.code)) throw error;
         attempts.push({...attempt, durationMs: Math.round(performance.now()-start), outcome: error.code});
         if(attempts.length >= Math.min(maximum, candidates.length)) throw error;
       }

@@ -15,8 +15,9 @@ export interface WebSearchProviderConfig {
   estimatedCostMicrosUsd: number | null;
 }
 export interface WebSearchConfig { providers: WebSearchProviderConfig[]; allowFallback: boolean }
+export interface CodeModeConfig { image: string; profiles: string[] }
 export interface Config { servers:Record<string,UpstreamConfig>; tools:ToolRule[]; profiles:Record<string,ProfileConfig>;
-  pollIntervalMs:number; database:string; http:{port:number;adminTokenEnv?:string}; webSearch?: WebSearchConfig }
+  pollIntervalMs:number; database:string; http:{port:number;adminTokenEnv?:string}; webSearch?: WebSearchConfig; codeMode?: CodeModeConfig }
 
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ENV=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -34,7 +35,7 @@ function ruleId(v:unknown):string{const s=str(v,"tool id",193);const [server,nam
 
 /** Strict, bounded parser for an operator-supplied local config; rejects unknown fields. */
 export function parseConfig(value:unknown):Config{
-  const raw=rec(value,"configuration");keys(raw,["servers","tools","profiles","pollIntervalMs","database","http","webSearch"],"configuration");
+  const raw=rec(value,"configuration");keys(raw,["servers","tools","profiles","pollIntervalMs","database","http","webSearch","codeMode"],"configuration");
   const servers:Record<string,UpstreamConfig>=Object.create(null);
   for(const [name,v] of Object.entries(rec(raw.servers,"servers"))){
     id(name,"server name");const s=rec(v,"server");
@@ -79,7 +80,16 @@ export function parseConfig(value:unknown):Config{
     if(!providers.length||new Set(providers.map(p=>p.id)).size!==providers.length||new Set(providers.map(p=>p.toolId)).size!==providers.length)throw new Error("Invalid or duplicate web search providers");
     webSearch={providers,allowFallback:search.allowFallback===true};
   }
-  return {servers,tools,profiles,pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database:str(raw.database??":memory:","database",1024),http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)})},...(webSearch?{webSearch}:{})};
+  let codeMode: CodeModeConfig | undefined;
+  if(raw.codeMode!==undefined){
+    const c=rec(raw.codeMode,"codeMode");keys(c,["image","profiles"],"codeMode");
+    const image=str(c.image,"sandbox image",71);
+    if(!/^sha256:[a-f0-9]{64}$/.test(image))throw new Error("Code Mode requires a locally built immutable image ID");
+    const enabled=arr(c.profiles,v=>id(v,"Code Mode profile"),64);
+    if(!enabled.length||new Set(enabled).size!==enabled.length||enabled.some(p=>!profiles[p]))throw new Error("Invalid Code Mode profiles");
+    codeMode={image,profiles:enabled};
+  }
+  return {servers,tools,profiles,pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database:str(raw.database??":memory:","database",1024),http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)})},...(webSearch?{webSearch}:{}),...(codeMode?{codeMode}:{})};
 }
 export function loadConfig(path:string):Config{
   if(statSync(path).size>1024*1024)throw new Error("Configuration exceeds 1 MiB");

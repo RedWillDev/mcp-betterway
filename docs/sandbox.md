@@ -1,6 +1,6 @@
 # Sandbox : développement et Code Mode serveur
 
-Statut : conception. Les commandes sont des tests de faisabilité, pas un runtime livré.
+Statut : prototype expérimental de Code Mode serveur livré pour usage local opt-in. Une revue de sécurité indépendante reste nécessaire avant toute ouverture publique ou utilisation multi-tenant à confiance faible.
 
 ## 1. Sandbox de développement
 
@@ -34,7 +34,7 @@ flowchart LR
   H --> M
 ```
 
-Le broker possède les connexions MCP et récupère les credentials depuis un store approprié, jamais depuis le script ni depuis son environnement. Les appels du code au broker passent par une interface restreinte (p. ex. RPC sur stdio). Ne pas donner au code un shell du host, un socket Docker ou un réseau libre.
+Le broker TypeScript possède les connexions MCP et les credentials opérateur. Le runner JavaScript QuickJS/Wasm dans Docker reçoit uniquement le code et les réponses RPC. Le conteneur ne reçoit aucun volume du host, socket Docker ou secret d'environnement. Le protocole JSON sur stdio impose une séquence de messages et des limites de taille, de nombre et de concurrence. Le broker traite ces messages comme des entrées non fiables et réutilise le gateway du profil pour chaque opération.
 
 ### Règles d'isolation minimales
 
@@ -49,7 +49,15 @@ Le broker possède les connexions MCP et récupère les credentials depuis un st
 - Séparation stricte des utilisateurs/jobs ; ne jamais réutiliser un état entre tenants.
 - Limiter le nombre d'emplois actifs et les coûts cumulés ; tester les flux d'approbation, de timeout et de refus.
 
-### Prototype Docker sous Windows (PowerShell)
+### Runtime livré
+
+Le WebAssembly de QuickJS est exécuté exclusivement à l'intérieur du conteneur. Le contexte JavaScript n'expose que les capacités `tools` et les fonctions standard du langage, sans API Node, WASI, chargeur de modules, fichiers, processus ou réseau. Le runtime QuickJS limite heap, pile et durée d'exécution. Le broker démarre une instance Docker à usage unique, sans pull automatique, depuis un identifiant d'image local immuable. Le Dockerfile épingle l'image Node par digest et npm installe les dépendances verrouillées du runner.
+
+Le conteneur est non-root, sans capabilities, sans élévation de privilèges, en lecture seule, sans réseau ni IPC partagé, sans montage, limité à 128 Mio de mémoire, 0,5 CPU, 10 s CPU par processus et 32 processus. Le broker supprime le conteneur sur succès, erreur et annulation. Le watchdog du runner et la suppression automatique Docker fournissent une protection supplémentaire si le broker disparaît. Aucune exécution de secours sur le host. Les sorties et scripts ne sont pas enregistrés par le broker, l'audit conserve les issues et durées.
+
+La configuration `codeMode` est absente par défaut et n'est modifiable que par l'opérateur. Le code est disponible uniquement à ses profils autorisés sur `/mcp/codemode` ou `--mode codemode`. L'HTTP entrant reste loopback et authentifié. Voir [contrat et tests](codemode.md).
+
+### Test de faisabilité Docker sous Windows (PowerShell)
 
 Après autorisation réseau, récupérer une image Node pour un test local :
 
@@ -76,8 +84,8 @@ Ce test ne démontre ni l'absence de vulnérabilité ni l'existence d'un broker.
 | Option | Position |
 | --- | --- |
 | Node.js vm seul | Pas une frontière de sécurité pour code hostile |
-| WebAssembly (Wasmtime, etc.) | Isolation à capacités, vérifier les imports et limites |
-| Docker durci | PoC local ; analyser le modèle de menace |
+| WebAssembly (QuickJS/Wasm) | Retenu pour exécuter JavaScript avec des capacités explicites |
+| Docker durci | Deuxième frontière d'isolation du prototype local |
 | gVisor | Isolation renforcée à étudier sous Linux |
 | Firecracker/micro-VM | Option pour multi-tenants à risque élevé |
 | Workers isolés ou sandbox cloud managée | Alternative hébergée avec contrôle coût, confidentialité, transport |
@@ -97,5 +105,7 @@ Ce test ne démontre ni l'absence de vulnérabilité ni l'existence d'un broker.
 
 - [Codex Configuration Reference](https://developers.openai.com/codex/config-reference/)
 - [Docker rootless mode](https://docs.docker.com/engine/security/rootless/)
+- [Docker container create](https://docs.docker.com/reference/cli/docker/container/create/)
+- [QuickJS Emscripten](https://github.com/justjake/quickjs-emscripten)
 - [Cloudflare — Build a Code Mode MCP server](https://developers.cloudflare.com/agents/model-context-protocol/guides/build-codemode-mcp-server/)
 - [MCP — Client best practices](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/docs/2026-07-28/develop/clients/client-best-practices.mdx)

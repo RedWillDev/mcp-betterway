@@ -1,6 +1,6 @@
 # Feuille de route
 
-Le MVP et les outils universels intègrent les phases 0–4. Les cases ci-dessous correspondent aux fonctions vérifiées localement. Le contrôle CI précède la fusion dans main.
+Le MVP, les outils universels et le prototype Code Mode expérimental intègrent les phases 0–5. Les cases ci-dessous correspondent aux fonctions vérifiées localement. Le contrôle CI précède la fusion dans main.
 
 ## Phase 0 — Base de développement
 
@@ -60,11 +60,13 @@ Le MVP et les outils universels intègrent les phases 0–4. Les cases ci-dessou
 
 ## Phase 5 — Code Mode serveur optionnel
 
-- [ ] Prototype runtime isolé et broker à capacités limitées.
-- [ ] Appels typés, découverte, parallélisme borné, filtrage de sortie.
-- [ ] Sécurité : trois surfaces avec même politique ; refus propres, limites et confirmations.
-- [ ] Adaptations clients, sans imbrication automatique de runtimes.
-- [ ] Benchmark comparatif et validation des tests de sécurité.
+- [x] Prototype runtime isolé et broker à capacités limitées.
+- [x] Appels typés, découverte, parallélisme borné, filtrage de sortie.
+- [x] Sécurité : trois surfaces avec même politique ; refus propres, limites et confirmations.
+- [x] Adaptations clients, sans imbrication automatique de runtimes.
+- [x] Benchmark comparatif et validation des tests de sécurité.
+
+**Avancement :** `execute_code` sur la surface opt-in `codemode`, runtime QuickJS/Wasm dans Docker éphémère, broker TypeScript avec politique, quotas, annulation et approbations partagés. Tests de sécurité sur conteneurs réels et benchmark de trois modes. La diffusion reste locale et expérimentale en attendant une revue indépendante avant ouverture publique. Voir [documentation](codemode.md).
 
 **Critère :** agréger des résultats de plusieurs MCP avec un seul script autorisé et retourner seulement la sortie sélectionnée. L'accès aux secrets, au host, au réseau libre ou à des outils non accordés échoue.
 
