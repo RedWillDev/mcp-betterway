@@ -81,6 +81,8 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 ## Surfaces de livraison proposées
 
+- Release stable v1.1.0 (gateway local) : optimisation de la recherche et intégration progressive de Rust/Wasm pour l'observabilité. Tests de parité et de sécurité, benchmark comparatif, construction par CI et artefact vérifié. Voir [accélération progressive](rust.md).
+
 - Release stable v1.0.0 (gateway local) : audit de sécurité, durcissement des schémas et transports, image minimale scannée, compatibilité MCP historique/moderne, Codex, Hermes et OpenCode vérifiés. Le Code Mode reste expérimental et opt-in. Voir [audit](security-audit.md) et [compatibilité](compatibility.md).
 
 - MVP : phases 0–3.

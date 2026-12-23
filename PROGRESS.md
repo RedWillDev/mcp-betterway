@@ -13,3 +13,4 @@
 - Phase 6 : dashboard opérateur local, politiques détaillées, santé, historique, métriques HTTP, estimations, recommandations, incidents, rétention et expiration des identifiants. Tests API et Chromium validés.
 - Phase 6 fusionnée dans `main` avec CI réussie (PR #4), 45 tests et charge de 1 000 appels réussis sur 1 000 outils.
 - Release 1.0.0 locale : validation de schémas et transport durcis, image Docker minimale, audits npm/Gitleaks/Trivy/Semgrep, compatibilité SDK MCP historique/moderne et clients Codex, Hermes, OpenCode vérifiée. Audit documenté, Code Mode expérimental. Publication GitHub conditionnée à la CI du tag.
+- Release 1.1.0 : profilage, découverte optimisée, accélérateur Rust/Wasm pour percentiles audit/HTTP, repli TypeScript, parité, build vérifiable et benchmark. Classement Wasm écarté après mesure du surcoût. Publication conditionnée aux tests et à la CI du tag.

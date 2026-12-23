@@ -65,3 +65,7 @@ Décisions à prendre après mesure : seuil de déclenchement du Code Mode, nomb
 ## Charge et optimisations (phase 6)
 
 `npm run test:load` mesure la recherche et la résolution d'alias sur 1 000 outils, puis réalise 1 000 appels vers deux fixtures MCP réelles en stdio via le gateway HTTP. Voir les [résultats avant/après et critères](administration.md#mesures-locales).
+
+## Accélération Rust (v1.1.0)
+
+`npm run build:rust` puis `npm run benchmark:rust` comparent les calculs de percentiles et les agrégations audit/HTTP exactes, transfert Wasm inclus. Voir les [résultats et décisions](rust.md).

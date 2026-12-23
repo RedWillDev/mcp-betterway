@@ -7,6 +7,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      wasm_sha256: ${{ steps.rust.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -22,7 +24,18 @@ jobs:
         run: docker run --rm --network none -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo --mount "type=bind,source=${GITHUB_WORKSPACE},target=/repo,readonly" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact=100 --no-banner --log-level warn
       - run: npm run lint
       - run: npm run typecheck
+      - name: TypeScript fallback tests
+        env:
+          BETTERWAY_ACCELERATOR: typescript
+        run: npm test
+      - name: Build and verify Rust accelerator
+        id: rust
+        run: |
+          npm run build:rust
+          echo "sha256=$(sha256sum dist/betterway_accelerator.wasm | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "BETTERWAY_ACCELERATOR=rust" >> "$GITHUB_ENV"
       - run: npm test
+      - run: npm run benchmark:rust
       - run: npm run demo
       - run: npm run benchmark
       - run: npm run test:load
@@ -57,6 +70,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
+      - name: Rebuild the validated Rust release artifact
+        env:
+          EXPECTED_SHA256: ${{ needs.test.outputs.wasm_sha256 }}
+        run: |
+          npm run build:rust
+          (cd dist && sha256sum betterway_accelerator.wasm > betterway_accelerator.wasm.sha256)
+          test "$(cut -d' ' -f1 dist/betterway_accelerator.wasm.sha256)" = "$EXPECTED_SHA256"
       - name: Publish stable GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,5 +85,5 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" --json tagName,isDraft,isPrerelease >/dev/null 2>&1; then
             gh release view "$GITHUB_REF_NAME" --json tagName,isDraft,isPrerelease --jq 'if .isDraft or .isPrerelease then error("Existing release is not stable") else .tagName end'
           else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --title "MCP Betterway $GITHUB_REF_NAME" --notes-file CHANGELOG.md
+            gh release create "$GITHUB_REF_NAME" dist/betterway_accelerator.wasm dist/betterway_accelerator.wasm.sha256 --verify-tag --title "MCP Betterway $GITHUB_REF_NAME" --notes-file CHANGELOG.md
           fi

@@ -112,6 +112,7 @@ Instrumenter latence, volumes, erreurs, cache, taille de schéma, coût de conte
 - Adapters de fournisseurs et profils déclaratifs.
 - Vitest ou runner de tests natif ; Docker durci pour prototype du runtime serveur, avec isolation de production évaluée séparément.
 - Interface d'administration statique HTML/CSS/JavaScript desservie par le serveur HTTP local. Les API restent protégées par le jeton opérateur et le navigateur est testé avec Playwright/Chromium. Voir [administration](administration.md).
+- Accélérateur Rust/Wasm optionnel, sans dépendance externe ni import du host, dédié à la sélection des percentiles à partir de séries numériques bornées. L'intégration et les comparaisons mesurées sont documentées dans [accélération progressive](rust.md).
 
 Arborescence cible, non implémentée à ce stade :
 

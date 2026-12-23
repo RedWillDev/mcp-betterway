@@ -1,4 +1,5 @@
 import type { AuditRecord } from "./audit.ts";
+import { percentiles } from "./accelerator.ts";
 
 export type IncidentReason =
   "refresh_failed" | "connection_closed" | "credentials_expired";
@@ -62,11 +63,6 @@ export class IncidentLog {
   }
 }
 
-function percentile(values: number[], p: number) {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.ceil(sorted.length * p) - 1];
-}
 function stats(events: AuditRecord[]) {
   const outcomes: Record<string, number> = Object.create(null);
   let cost = 0,
@@ -83,12 +79,13 @@ function stats(events: AuditRecord[]) {
     }
   }
   const durations = events.map((e) => e.durationMs);
+  const { p50, p95 } = percentiles(durations);
   return {
     events: events.length,
     successful: outcomes.ok ?? 0,
     outcomes,
-    p50Ms: percentile(durations, 0.5),
-    p95Ms: percentile(durations, 0.95),
+    p50Ms: p50,
+    p95Ms: p95,
     estimatedCostMicrosUsd: cost,
     knownCostCalls,
     unknownCostCalls,
@@ -179,10 +176,7 @@ export class HttpMetrics {
         clientErrors: rows.filter((r) => r.status >= 400 && r.status < 500)
           .length,
         serverErrors: rows.filter((r) => r.status >= 500).length,
-        p95Ms: percentile(
-          rows.map((r) => r.durationMs),
-          0.95,
-        ),
+        p95Ms: percentiles(rows.map((r) => r.durationMs)).p95,
       };
     });
   }

@@ -64,6 +64,17 @@ test("search escapes FTS syntax and enforces bounded parameters", () => withRegi
   assert.throws(() => gateway.searchTools("a".repeat(257)));
 }));
 
+test("search ranking and filters preserve lexical scores and authorization", () => withRegistry(registry => {
+  const tool = (name: string, description: string, tags: string[], groups: string[]) => ({name, description, tags, groups, inputSchema: {type: "object"}});
+  registry.replaceServer("alpha", [tool("weather", "Données", [], ["core"]), tool("metadata", "weather météo", ["Weather"], ["core"]), tool("hidden", "weather météo", ["weather"], ["core"])]);
+  registry.replaceServer("beta", [tool("weather", "Données", [], ["other"])]);
+  const ids = ["alpha:weather", "alpha:metadata", "beta:weather"];
+  assert.deepEqual(registry.search("weather", ids).map(row => row.id), ["alpha:weather", "beta:weather", "alpha:metadata"]);
+  assert.deepEqual(registry.search("MÉTÉO", ids, 10, {group: "core"}).map(row => row.id), ["alpha:metadata"]);
+  assert.deepEqual(registry.search("weather", ids, 10, {server: "beta"}).map(row => row.id), ["beta:weather"]);
+  assert.deepEqual(registry.search("", ids, 2).map(row => row.id), ["alpha:metadata", "alpha:weather"]);
+}));
+
 test("ungranted tools cannot be discovered, inspected, or called", () => withRegistry(async (registry) => {
   let invocations = 0;
   const gateway = makeGateway(registry, [], {async call(){ invocations++; return null; }});
