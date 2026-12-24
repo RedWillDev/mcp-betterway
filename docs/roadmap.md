@@ -79,6 +79,12 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 **Avancement :** dashboard local authentifié, historique expurgé et métriques HTTP/outil/profil, coûts estimés réglables, recommandations manuelles, expiration des identifiants et incidents upstream avec récupération. Tests Chromium et charge reproductible de 1 000 appels sur 1 000 outils, optimisations mesurées de FTS et de résolution des alias. Voir [guide opérateur](administration.md).
 
+## v1.5.4 — Reprise après échec d’écriture
+
+- [x] Conserver la file bornée en mémoire et réessayer automatiquement après saturation SQLite ou échec d’écriture du secours.
+- [x] Vérifier le retour à l’état normal, la reprise à l’arrêt et la préservation du dernier fichier valide après arrêt brutal.
+- Publication après validation de la CI. Périmètre fonctionnel identique à la v1.5.3.
+
 ## v1.5.3 — Reprise sous verrou du journal SQLite
 
 - [x] Conserver les événements expurgés dans un fichier de secours borné quand le journal SQLite refuse l’écriture.

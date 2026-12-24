@@ -97,6 +97,8 @@ export class HistoryStore {
   #journalReady=false;
   #recoveryFile:string;
   #batch?:Batch;
+  // The persisted snapshot may lag behind the current in-memory queue.
+  #saved?:Batch;
   #limits:Record<Kind,number>;
   #retention:number;
   #tables=new Map<Kind,{insert:StatementSync;expire:StatementSync;trim:StatementSync}>();
@@ -113,6 +115,7 @@ export class HistoryStore {
     this.#limits={audit:config.maxEvents,http:config.maxEvents,incidents:config.maxIncidents};
     this.#recoveryFile=file+".pending.recovery";
     this.#batch=readBatch(this.#recoveryFile);
+    this.#saved=this.#batch;
     this.#journal=new DatabaseSync(file+".pending.sqlite");
     try{
       this.#journal.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=0");
@@ -237,15 +240,24 @@ export class HistoryStore {
         kept.push(row);
       }
     }
-    if(!kept.length){
-      if(this.#batch)unlinkSync(this.#recoveryFile);
-      this.#batch=undefined;
-      return;
+    // Keep the new bounded batch even if opening, writing or replacing the file fails.
+    if(event||kept.length!==rows.length){
+      this.#batch=kept.length?{id,rows:kept.reverse()}:undefined;
     }
-    if(!event&&kept.length===rows.length)return;
-    const batch={id,rows:kept.reverse()};
-    saveBatch(this.#recoveryFile,batch);
-    this.#batch=batch;
+    if(this.#batch===this.#saved)return;
+    if(this.#batch){
+      saveBatch(this.#recoveryFile,this.#batch);
+      this.#saved=this.#batch;
+    }else this.#removeSnapshot();
+  }
+
+  #removeSnapshot(){
+    if(!this.#saved&&!lstatSync(this.#recoveryFile,{throwIfNoEntry:false})?.isFile())return;
+    try{unlinkSync(this.#recoveryFile);}
+    catch(error){
+      if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;
+    }
+    this.#saved=undefined;
   }
 
   #retryLater(){
@@ -261,15 +273,15 @@ export class HistoryStore {
     try{
       this.#stage(event);
     }catch{
-      if(event||this.#batch){
+      if(event||this.#batch||this.#saved){
         try{this.#queue(event);}
-        catch{this.#failed=true;}
+        catch{/* The next retry can persist the in-memory batch or transfer it directly. */}
       }
       this.#retryLater();
       return;
     }
-    if(this.#batch){
-      try{unlinkSync(this.#recoveryFile);}
+    if(this.#batch||this.#saved){
+      try{this.#removeSnapshot();}
       catch{this.#retryLater();return;}
       this.#batch=undefined;
     }
@@ -340,6 +352,7 @@ export class HistoryStore {
 
   close(){
     if(this.#closed)return;
+    if(this.#batch!==this.#saved)this.#sync();
     this.#closed=true;
     clearTimeout(this.#retry);
     this.#db.close();
