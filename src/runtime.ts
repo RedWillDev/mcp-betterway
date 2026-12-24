@@ -14,9 +14,11 @@ import type { AuditSink } from "./core/audit.ts";
 import { accelerator } from "./core/accelerator.ts";
 import { ProfileContent } from "./mcp/content.ts";
 import { Telemetry } from "./core/telemetry.ts";
+import { HistoryStore } from "./core/history.ts";
 
 /** One connection pool, catalog and policy-bound Gateway per configured identity. */
 export class Runtime {
+  #history?: HistoryStore;
   readonly telemetry?: Telemetry;
   readonly config: Config;
   readonly approvals: ApprovalQueue;
@@ -38,9 +40,10 @@ export class Runtime {
     if(config.telemetry)this.telemetry=new Telemetry(config.telemetry);
     this.#registry = new ToolRegistry(config.database);
     const admin = config.administration ?? defaultAdministration;
-    this.audit = new AuditLog(admin.maxEvents, admin.retentionMs);
-    this.incidents = new IncidentLog(admin.maxIncidents, admin.retentionMs);
-    this.httpMetrics = new HttpMetrics(admin.maxEvents, admin.retentionMs);
+    if(admin.historyFile)this.#history=new HistoryStore(admin.historyFile,admin);
+    this.audit = new AuditLog(admin.maxEvents, admin.retentionMs,Date.now,this.#history);
+    this.incidents = new IncidentLog(admin.maxIncidents, admin.retentionMs,Date.now,this.#history);
+    this.httpMetrics = new HttpMetrics(admin.maxEvents, admin.retentionMs,Date.now,this.#history);
     this.approvals = new ApprovalQueue({ ttlMs: admin.approvalTtlMs });
     if (config.codeMode)
       this.#codeMode = new CodeModeService(config.codeMode, this.audit.record);
@@ -92,6 +95,7 @@ export class Runtime {
         this.audit.prune();
         this.incidents.prune();
         this.httpMetrics.prune();
+        this.#history?.prune();
         this.approvals.prune();
       },
       Math.min(admin.retentionMs, admin.approvalTtlMs, 60_000),
@@ -224,16 +228,18 @@ export class Runtime {
         p95Ms: t.p95Ms,
         reason: "frequent_read",
       }));
+    const {historyFile:_historyFile,...retention}=this.config.administration??defaultAdministration;
     return {
       startedAt: this.#startedAt,
-      retention: this.config.administration ?? defaultAdministration,
+      retention,
+      history:this.#history?(this.#history.degraded?"degraded":"sqlite"):"memory",
       servers: health.map((s) => {
         const c = this.config.servers[s.server];
         return {
           ...s,
           transport: c.transport,
           credential: credential(
-            c.transport === "stdio" ? c.envFrom.length > 0 : !!c.tokenEnv,
+            c.transport === "stdio" ? c.envFrom.length > 0 : !!(c.tokenEnv||c.oauth),
             c.credentialsExpireAt,
           ),
         };
@@ -266,6 +272,7 @@ export class Runtime {
     await this.#codeMode?.close();
     await this.upstreams.close();
     await this.telemetry?.close();
+    this.#history?.close();
     this.#registry.close();
   }
 }

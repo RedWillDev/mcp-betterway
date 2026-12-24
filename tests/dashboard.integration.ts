@@ -37,6 +37,7 @@ test(
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     try {
+      for(let i=0;i<51;i++)runtime.audit.record({profile:"developer",toolId:"beta:echo",outcome:"ok",durationMs:1});
       await runtime
         .gateway("developer")
         .callTool("alpha:echo", { text: "dashboard" });
@@ -101,6 +102,10 @@ test(
         .getByText("Accordé", { exact: true })
         .waitFor();
       await page.locator('[data-tab="activity"]').click();
+      await page.getByRole("button",{name:"Plus anciens"}).click();
+      await page.locator("#activity").getByText("Historique conservé").waitFor();
+      await page.getByRole("button",{name:"Plus récents"}).click();
+      await page.locator("#activity").getByText("Historique récent").waitFor();
       assert.ok(
         await page
           .locator("#activity")

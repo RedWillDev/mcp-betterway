@@ -20,6 +20,7 @@ let token = "",
   policyPrevious = [],
   policyNext = null,
   policyRequest = 0;
+let historyPage = 0;
 const node = (tag, text, className) => {
   const e = document.createElement(tag);
   if (text !== undefined) e.textContent = String(text);
@@ -116,6 +117,7 @@ function notice(text, error = false) {
 }
 function authReset(message = "") {
   session++;
+  historyPage = 0;
   token = "";
   overview = null;
   query = "";
@@ -405,6 +407,40 @@ async function renderPolicyPage() {
   $("policy-previous").disabled = !policyPrevious.length;
   $("policy-next").disabled = !policyNext;
 }
+function historyPanel(d) {
+  const title=historyPage?"Historique conservé":"Historique récent";
+  const body=node("div");
+  const render=events=>body.replaceChildren(table(
+    ["Horodatage", "Profil", "Outil", "Issue", "Latence", "Coût estimé"],
+    events.map(e=>[date(e.timestamp),e.profile,e.toolId,status(e.outcome),ms(e.durationMs),
+      e.estimatedCostMicrosUsd==null?"—":money(e.estimatedCostMicrosUsd)]),
+  ));
+  const mode=d.history==="sqlite"?"SQLite":d.history==="degraded"?"Écriture SQLite en erreur":"Mémoire";
+  const result=panel(title,body,`${mode} · ${number(d.metrics.events)} sur ${number(d.retention.maxEvents)} événements · ${number(d.retention.retentionMs / 1000)} s de rétention`);
+  const controls=node("div",undefined,"tag-list");
+  const change=async page=>{
+    const active=session;
+    try {
+      const entries=page?(await api("/admin/audit")).reverse():d.recent;
+      if(active!==session||!result.isConnected)return;
+      historyPage=Math.min(page,Math.max(0,Math.ceil(entries.length/50)-1));
+      render(entries.slice(historyPage*50,historyPage*50+50));
+      result.querySelector("h2").textContent=historyPage?"Historique conservé":"Historique récent";
+      previous.disabled=historyPage===0;
+      next.disabled=(historyPage+1)*50>=entries.length;
+    }catch(error){if(active===session&&token)notice(error.message,true);}
+  };
+  const previous=node("button","Plus récents"),next=node("button","Plus anciens");
+  previous.disabled=!historyPage;
+  next.disabled=d.metrics.events<=50;
+  previous.onclick=()=>void change(historyPage-1);
+  next.onclick=()=>void change(historyPage+1);
+  controls.append(previous,next);
+  if(d.metrics.events>50)result.querySelector(".panel-top").append(controls);
+  render(d.recent);
+  if(historyPage)void change(historyPage);
+  return result;
+}
 function renderActivity(d) {
   const m = d.metrics,
     root = $("activity");
@@ -437,23 +473,7 @@ function renderActivity(d) {
       ),
       "Requêtes transportées, y compris les refus HTTP",
     ),
-    panel(
-      "Historique récent",
-      table(
-        ["Horodatage", "Profil", "Outil", "Issue", "Latence", "Coût estimé"],
-        d.recent.map((e) => [
-          date(e.timestamp),
-          e.profile,
-          e.toolId,
-          status(e.outcome),
-          ms(e.durationMs),
-          e.estimatedCostMicrosUsd == null
-            ? "—"
-            : money(e.estimatedCostMicrosUsd),
-        ]),
-      ),
-      `${number(d.retention.maxEvents)} événements maximum · ${number(d.retention.retentionMs / 1000)} s de rétention`,
-    ),
+    historyPanel(d),
     panel(
       "Activité par profil",
       table(

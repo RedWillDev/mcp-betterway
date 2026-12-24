@@ -1,4 +1,10 @@
-# MCP Betterway — v1.4.0
+# MCP Betterway — v1.5.0
+
+- OAuth amont avec client credentials ou code d'autorisation PKCE, renouvellement et coffre SQLite chiffré pour les jetons interactifs.
+- Historique SQLite optionnel, restauration des observations et incidents résolus, navigation par pages dans le dashboard.
+- Tests d'autorisation, de refus de rejeu, de confidentialité et de rétention. [Guide](docs/oauth-history.md)
+
+## v1.4.0
 
 - Ressources et prompts MCP par profil, avec alias par serveur, pagination, validation des arguments et contrôle des ressources intégrées.
 - Quotas et limites de concurrence partagés avec les outils.
