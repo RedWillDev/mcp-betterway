@@ -1,4 +1,10 @@
-# MCP Betterway — v1.5.1
+# MCP Betterway — v1.5.2
+
+- Les événements d’audit, observations HTTP et incidents résolus sont conservés dans un journal SQLite séparé pendant le verrouillage de l’historique. La reprise fonctionne après redémarrage et respecte la rétention.
+- Un point de reprise transactionnel empêche les doublons si le processus s’arrête après la validation de la transaction. Le dashboard retrouve son état normal après la reprise.
+- Le fichier adjacent `<historyFile>.pending.sqlite` doit rester accessible en écriture. Voir le [guide opérateur](https://github.com/RedWillDev/mcp-betterway/blob/v1.5.2/docs/oauth-history.md).
+
+## v1.5.1
 
 - Code Mode expérimental. Le broker attend une sortie propre du conteneur et refuse les données supplémentaires après le résultat.
 - OAuth. Une réponse 401 invalide aussi le jeton interactif en base. Une session ancienne ne peut plus écraser des identifiants renouvelés. Le retour PKCE vérifie l’émetteur fourni.
