@@ -79,6 +79,12 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 **Avancement :** dashboard local authentifié, historique expurgé et métriques HTTP/outil/profil, coûts estimés réglables, recommandations manuelles, expiration des identifiants et incidents upstream avec récupération. Tests Chromium et charge reproductible de 1 000 appels sur 1 000 outils, optimisations mesurées de FTS et de résolution des alias. Voir [guide opérateur](administration.md).
 
+## v1.5.3 — Reprise sous verrou du journal SQLite
+
+- [x] Conserver les événements expurgés dans un fichier de secours borné quand le journal SQLite refuse l’écriture.
+- [x] Vérifier la reprise après arrêt brutal sous verrou d’écriture et exclusif sur la base, le journal ou les deux. Tester la rétention et le rejeu sans doublon.
+- Publication après validation de la CI. Périmètre fonctionnel identique à la v1.5.2.
+
 ## v1.5.2 — Reprise de l’historique SQLite
 
 - [x] Conserver les événements en attente dans un journal SQLite borné, avec reprise automatique après déverrouillage.

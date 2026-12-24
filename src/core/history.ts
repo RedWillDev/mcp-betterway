@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { closeSync,fsyncSync,lstatSync,openSync,readFileSync,renameSync,unlinkSync,writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AdministrationConfig } from "../config.ts";
 import type { AuditRecord } from "./audit.ts";
@@ -47,11 +49,54 @@ function transaction(db:DatabaseSync,write:()=>void){
   }
 }
 
-/** The independent journal remains writable when the history database is locked. */
+type Batch={id:string;rows:Pending[]};
+const busy=(error:unknown)=>[5,6].includes(((error as {errcode?:number}).errcode??0)&255);
+
+function readBatch(file:string):Batch|undefined{
+  const stat=lstatSync(file,{throwIfNoEntry:false});
+  if(!stat)return;
+  if(!stat.isFile()||stat.size>48*1024*1024)throw new Error("Invalid recovery file");
+  const batch=JSON.parse(readFileSync(file,"utf8")) as Batch;
+  if(!batch||typeof batch.id!=="string"||!/^[-a-f0-9]{36}$/.test(batch.id)||
+    !Array.isArray(batch.rows)||batch.rows.length>21000)throw new Error("Invalid recovery batch");
+  let previous=0;
+  for(const row of batch.rows){
+    if(!row||!Number.isSafeInteger(row.seq)||row.seq<=previous||!kinds.includes(row.kind)||
+      !Number.isFinite(row.at)||typeof row.payload!=="string"||row.payload.length>2048)throw new Error("Invalid recovery event");
+    const data=decode(row.kind,row.payload);
+    const at="resolvedAt" in data?data.resolvedAt:"timestamp" in data?data.timestamp:undefined;
+    if(at!==row.at)throw new Error("Invalid recovery timestamp");
+    previous=row.seq;
+  }
+  return batch;
+}
+
+/** Replace the snapshot only after its contents are durable. A partial write leaves the prior batch intact. */
+function saveBatch(file:string,batch:Batch){
+  const temp=file+"."+randomUUID()+".tmp";
+  const fd=openSync(temp,"wx",0o600);
+  try{
+    try{
+      writeFileSync(fd,JSON.stringify(batch));
+      fsyncSync(fd);
+    }finally{closeSync(fd);}
+    renameSync(temp,file);
+  }catch(error){
+    unlinkSync(temp);
+    throw error;
+  }
+  if(process.platform!=="win32"){
+    const dir=openSync(dirname(file),"r");
+    try{fsyncSync(dir);}finally{closeSync(dir);}
+  }
+}
 export class HistoryStore {
   #db:DatabaseSync;
   #journal:DatabaseSync;
-  #id:string;
+  #id?:string;
+  #journalReady=false;
+  #recoveryFile:string;
+  #batch?:Batch;
   #limits:Record<Kind,number>;
   #retention:number;
   #tables=new Map<Kind,{insert:StatementSync;expire:StatementSync;trim:StatementSync}>();
@@ -66,15 +111,11 @@ export class HistoryStore {
   constructor(file:string,config:AdministrationConfig){
     this.#retention=config.retentionMs;
     this.#limits={audit:config.maxEvents,http:config.maxEvents,incidents:config.maxIncidents};
+    this.#recoveryFile=file+".pending.recovery";
+    this.#batch=readBatch(this.#recoveryFile);
     this.#journal=new DatabaseSync(file+".pending.sqlite");
     try{
-      this.#journal.exec(`PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA busy_timeout=1000;
-        CREATE TABLE IF NOT EXISTS identity (id TEXT PRIMARY KEY);
-        CREATE TABLE IF NOT EXISTS pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
-          at INTEGER NOT NULL, payload TEXT NOT NULL CHECK(length(payload)<=2048));
-        CREATE INDEX IF NOT EXISTS pending_kind ON pending(kind,seq)`);
-      this.#journal.prepare("INSERT INTO identity SELECT ? WHERE NOT EXISTS (SELECT 1 FROM identity)").run(randomUUID());
-      this.#id=String(this.#journal.prepare("SELECT id FROM identity").get()!.id);
+      this.#journal.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=0");
       this.#db=new DatabaseSync(file);
       try{
         this.#db.exec("PRAGMA busy_timeout=0; PRAGMA trusted_schema=OFF");
@@ -83,11 +124,12 @@ export class HistoryStore {
     }catch(error){this.#journal.close();throw error;}
   }
 
-  #exists(table:string){
-    return !!this.#db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
+  #exists(table:string,db=this.#db){
+    return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
   }
 
   #checkpoint(){
+    if(!this.#id)return 0;
     if(!this.#readCheckpoint&&!this.#exists("betterway_history_checkpoint"))return 0;
     this.#readCheckpoint??=this.#db.prepare("SELECT seq FROM betterway_history_checkpoint WHERE id=?");
     return Number(this.#readCheckpoint.get(this.#id)?.seq??0);
@@ -98,18 +140,32 @@ export class HistoryStore {
     const cutoff=Date.now()-this.#retention;
     const limit=this.#limits[kind];
     let rows:Record<string,unknown>[]=[];
+    let pending:Record<string,unknown>[]=[];
+    let recovered=0;
     let checkpoint=0;
+    let incomplete=false;
+    const defer=(error:unknown)=>{
+      if(!busy(error))throw error;
+      incomplete=true;
+    };
+    try{
+      if(!this.#id&&this.#exists("identity",this.#journal)){
+        this.#id=String(this.#journal.prepare("SELECT id FROM identity").get()!.id);
+      }
+      recovered=this.#recovered();
+    }catch(error){defer(error);}
     try{
       checkpoint=this.#checkpoint();
       if(this.#exists(table))rows=this.#db.prepare("SELECT payload FROM "+table+" WHERE at>=? ORDER BY seq DESC LIMIT ?").all(cutoff,limit);
-    }catch(error){
-      // An exclusive lock blocks even reads. Reload the full view after recovery.
-      if((error as {errcode?:number}).errcode!==5)throw error;
-      this.#restore.push(()=>restore(this.load(kind,restore)));
-    }
-    const pending=this.#journal.prepare("SELECT payload FROM pending WHERE kind=? AND seq>? AND at>=? ORDER BY seq DESC LIMIT ?")
-      .all(kind,checkpoint,cutoff,limit);
-    return [...pending,...rows].slice(0,limit).reverse().map(row=>decode(kind,String(row.payload)));
+    }catch(error){defer(error);}
+    try{
+      if(this.#id)pending=this.#journal.prepare("SELECT payload FROM pending WHERE kind=? AND seq>? AND at>=? ORDER BY seq DESC LIMIT ?")
+        .all(kind,checkpoint,cutoff,limit);
+    }catch(error){defer(error);}
+    // An exclusive lock can hide either database until the next successful replay.
+    if(incomplete)this.#restore.push(()=>restore(this.load(kind,restore)));
+    const queued=this.#batch?.rows.filter(row=>row.kind===kind&&row.seq>recovered&&row.at>=cutoff).reverse()??[];
+    return [...queued,...pending,...rows].slice(0,limit).reverse().map(row=>decode(kind,String(row.payload)));
   }
 
   append<K extends Kind>(kind:K,event:Events[K]){
@@ -121,17 +177,103 @@ export class HistoryStore {
     const data=kind==="audit"?{timestamp,durationMs,profile,toolId,outcome,dispatched,estimatedCostMicrosUsd}:
       kind==="http"?{timestamp,durationMs,surface,status}:{server,reason,openedAt,updatedAt,failures,resolvedAt};
     if(!valid(kind,data)){this.#failed=this.degraded=true;return;}
-    try{
-      transaction(this.#journal,()=>{
-        this.#journal.prepare("INSERT INTO pending(kind,at,payload) VALUES (?,?,?)")
-          .run(kind,kind==="incidents"?resolvedAt!:timestamp,JSON.stringify(data));
-        this.#trimPending(kind);
-      });
-    }catch{
-      this.#failed=this.degraded=true;
+    this.#sync({kind,at:kind==="incidents"?resolvedAt!:timestamp,payload:JSON.stringify(data)});
+  }
+
+  #prepareJournal(){
+    if(this.#journalReady)return;
+    this.#journal.exec(`CREATE TABLE IF NOT EXISTS identity (id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+        at INTEGER NOT NULL, payload TEXT NOT NULL CHECK(length(payload)<=2048));
+      CREATE INDEX IF NOT EXISTS pending_kind ON pending(kind,seq);
+      CREATE TABLE IF NOT EXISTS recovery_checkpoint (slot INTEGER PRIMARY KEY CHECK(slot=1),id TEXT NOT NULL,seq INTEGER NOT NULL)`);
+    this.#journal.prepare("INSERT INTO identity SELECT ? WHERE NOT EXISTS (SELECT 1 FROM identity)").run(randomUUID());
+    this.#id=String(this.#journal.prepare("SELECT id FROM identity").get()!.id);
+  }
+
+  #recovered(){
+    if(!this.#batch||!this.#exists("recovery_checkpoint",this.#journal))return 0;
+    return Number(this.#journal.prepare("SELECT seq FROM recovery_checkpoint WHERE id=?").get(this.#batch.id)?.seq??0);
+  }
+
+  #stage(event?:Omit<Pending,"seq">){
+    if(!this.#journalReady)this.#journal.exec("PRAGMA synchronous=FULL");
+    transaction(this.#journal,()=>{
+      this.#prepareJournal();
+      const insert=this.#journal.prepare("INSERT INTO pending(kind,at,payload) VALUES (?,?,?)");
+      if(this.#batch){
+        const previous=this.#recovered();
+        const cutoff=Date.now()-this.#retention;
+        for(const row of this.#batch.rows){
+          if(row.seq>previous&&row.at>=cutoff)insert.run(row.kind,row.at,row.payload);
+        }
+        // The receipt and the imported rows must survive or roll back together.
+        const last=this.#batch.rows.at(-1)?.seq??0;
+        this.#journal.prepare("INSERT OR REPLACE INTO recovery_checkpoint VALUES (1,?,?)").run(this.#batch.id,last);
+      }
+      if(event)insert.run(event.kind,event.at,event.payload);
+      if(!event||this.#batch){
+        this.#journal.prepare("DELETE FROM pending WHERE at<?").run(Date.now()-this.#retention);
+        for(const kind of kinds)this.#trimPending(kind);
+      }else this.#trimPending(event.kind);
+    });
+    this.#journalReady=true;
+  }
+
+  #queue(event?:Omit<Pending,"seq">){
+    const id=this.#batch?.id??randomUUID();
+    const rows=[...(this.#batch?.rows??[])];
+    const cutoff=Date.now()-this.#retention;
+    if(event&&event.at>=cutoff){
+      const seq=(rows.at(-1)?.seq??0)+1;
+      rows.push({...event,seq});
+    }
+    const remaining={...this.#limits};
+    const kept:Pending[]=[];
+    for(let i=rows.length-1;i>=0;i--){
+      const row=rows[i];
+      if(row.at>=cutoff&&remaining[row.kind]>0){
+        remaining[row.kind]--;
+        kept.push(row);
+      }
+    }
+    if(!kept.length){
+      if(this.#batch)unlinkSync(this.#recoveryFile);
+      this.#batch=undefined;
       return;
     }
-    this.#flush(false);
+    if(!event&&kept.length===rows.length)return;
+    const batch={id,rows:kept.reverse()};
+    saveBatch(this.#recoveryFile,batch);
+    this.#batch=batch;
+  }
+
+  #retryLater(){
+    this.degraded=true;
+    this.#retry??=setTimeout(()=>{
+      this.#retry=undefined;
+      this.prune();
+    },1000);
+    this.#retry.unref();
+  }
+
+  #sync(event?:Omit<Pending,"seq">){
+    try{
+      this.#stage(event);
+    }catch{
+      if(event||this.#batch){
+        try{this.#queue(event);}
+        catch{this.#failed=true;}
+      }
+      this.#retryLater();
+      return;
+    }
+    if(this.#batch){
+      try{unlinkSync(this.#recoveryFile);}
+      catch{this.#retryLater();return;}
+      this.#batch=undefined;
+    }
+    this.#flush(!event);
   }
 
   #trimPending(kind:Kind){
@@ -155,6 +297,7 @@ export class HistoryStore {
 
   #flush(prune:boolean){
     clearTimeout(this.#retry);
+    this.#retry=undefined;
     try{
       let applied=0;
       if(!this.#tables.size)this.#db.exec("PRAGMA synchronous=FULL");
@@ -178,7 +321,7 @@ export class HistoryStore {
         }
         // A crash after COMMIT but before journal cleanup cannot duplicate events.
         applied=rows.at(-1)?.seq??previous;
-        if(applied>previous)this.#saveCheckpoint!.run(this.#id,applied);
+        if(applied>previous)this.#saveCheckpoint!.run(this.#id!,applied);
       });
       if(applied)this.#journal.prepare("DELETE FROM pending WHERE seq<=?").run(applied);
       if(!this.#failed)for(const restore of this.#restore.splice(0))restore();
@@ -187,24 +330,12 @@ export class HistoryStore {
       this.#tables.clear();
       this.#readCheckpoint=undefined;
       this.#saveCheckpoint=undefined;
-      this.degraded=true;
-      this.#retry=setTimeout(()=>this.#flush(true),1000);
-      this.#retry.unref();
+      this.#retryLater();
     }
   }
 
   prune(){
-    if(this.#closed)return;
-    try{
-      transaction(this.#journal,()=>{
-        this.#journal.prepare("DELETE FROM pending WHERE at<?").run(Date.now()-this.#retention);
-        for(const kind of kinds)this.#trimPending(kind);
-      });
-    }catch{
-      this.#failed=this.degraded=true;
-      return;
-    }
-    this.#flush(true);
+    if(!this.#closed)this.#sync();
   }
 
   close(){
