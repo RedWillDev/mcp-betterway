@@ -5,6 +5,7 @@ node_modules
 data
 *.sqlite*
 *.pending.recovery*
+*.pending.reserve*
 coverage
 dist
 .codex

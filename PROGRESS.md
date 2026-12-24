@@ -22,3 +22,4 @@
 - Release 1.5.2 — journal SQLite borné, reprise après arrêt sous verrou et rejeu sans doublon. Publication après CI.
 - Release 1.5.3 — secours borné sous verrou du journal, reprise sans doublon et tests des deux bases verrouillées. Publication après CI.
 - Release 1.5.4 — reprise automatique après saturation SQLite, ENOSPC et échec de renommage. Publication après CI.
+- Release 1.5.5 — réserve disque à deux emplacements, 42 événements récupérés après SIGKILL sur volume plein. Publication après CI.

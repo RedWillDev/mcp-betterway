@@ -5,6 +5,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { AdministrationConfig } from "../config.ts";
 import type { AuditRecord } from "./audit.ts";
 import type { HttpObservation, Incident } from "./observability.ts";
+import { HistoryReserve } from "./history-reserve.ts";
 
 type Events = {audit:AuditRecord;http:HttpObservation;incidents:Incident};
 type Kind = keyof Events;
@@ -56,7 +57,11 @@ function readBatch(file:string):Batch|undefined{
   const stat=lstatSync(file,{throwIfNoEntry:false});
   if(!stat)return;
   if(!stat.isFile()||stat.size>48*1024*1024)throw new Error("Invalid recovery file");
-  const batch=JSON.parse(readFileSync(file,"utf8")) as Batch;
+  return parseBatch(readFileSync(file,"utf8"));
+}
+
+function parseBatch(json:string):Batch{
+  const batch=JSON.parse(json) as Batch;
   if(!batch||typeof batch.id!=="string"||!/^[-a-f0-9]{36}$/.test(batch.id)||
     !Array.isArray(batch.rows)||batch.rows.length>21000)throw new Error("Invalid recovery batch");
   let previous=0;
@@ -96,6 +101,8 @@ export class HistoryStore {
   #id?:string;
   #journalReady=false;
   #recoveryFile:string;
+  #reserve:HistoryReserve;
+  #reserveReady=false;
   #batch?:Batch;
   // The persisted snapshot may lag behind the current in-memory queue.
   #saved?:Batch;
@@ -114,7 +121,9 @@ export class HistoryStore {
     this.#retention=config.retentionMs;
     this.#limits={audit:config.maxEvents,http:config.maxEvents,incidents:config.maxIncidents};
     this.#recoveryFile=file+".pending.recovery";
-    this.#batch=readBatch(this.#recoveryFile);
+    this.#reserve=new HistoryReserve(file+".pending.reserve",2*config.maxEvents+config.maxIncidents);
+    const reserved=this.#prepareReserve();
+    this.#batch=reserved?parseBatch(reserved):readBatch(this.#recoveryFile);
     this.#saved=this.#batch;
     this.#journal=new DatabaseSync(file+".pending.sqlite");
     try{
@@ -125,6 +134,16 @@ export class HistoryStore {
         this.prune();
       }catch(error){this.#db.close();throw error;}
     }catch(error){this.#journal.close();throw error;}
+  }
+
+  #prepareReserve(){
+    try{
+      const snapshot=this.#reserve.prepare();
+      this.#reserveReady=true;
+      return snapshot;
+    }catch(error){
+      if(!["ENOSPC","EDQUOT"].includes((error as NodeJS.ErrnoException).code??""))throw error;
+    }
   }
 
   #exists(table:string,db=this.#db){
@@ -246,17 +265,31 @@ export class HistoryStore {
     }
     if(this.#batch===this.#saved)return;
     if(this.#batch){
-      saveBatch(this.#recoveryFile,this.#batch);
+      this.#saveSnapshot(this.#batch);
       this.#saved=this.#batch;
     }else this.#removeSnapshot();
   }
 
+  #saveSnapshot(batch:Batch){
+    if(!this.#reserve.active){
+      try{
+        saveBatch(this.#recoveryFile,batch);
+        return;
+      }catch(error){
+        if(!this.#reserveReady||!["ENOSPC","EDQUOT"].includes((error as NodeJS.ErrnoException).code??""))throw error;
+      }
+    }
+    // The existing blocks can be overwritten without allocating a temporary file.
+    this.#reserve.save(JSON.stringify(batch));
+  }
+
   #removeSnapshot(){
-    if(!this.#saved&&!lstatSync(this.#recoveryFile,{throwIfNoEntry:false})?.isFile())return;
+    if(!this.#saved&&!this.#reserve.active&&!lstatSync(this.#recoveryFile,{throwIfNoEntry:false})?.isFile())return;
     try{unlinkSync(this.#recoveryFile);}
     catch(error){
       if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;
     }
+    this.#reserve.clear();
     this.#saved=undefined;
   }
 
@@ -336,8 +369,10 @@ export class HistoryStore {
         if(applied>previous)this.#saveCheckpoint!.run(this.#id!,applied);
       });
       if(applied)this.#journal.prepare("DELETE FROM pending WHERE seq<=?").run(applied);
+      if(!this.#reserveReady)this.#prepareReserve();
       if(!this.#failed)for(const restore of this.#restore.splice(0))restore();
-      this.degraded=this.#failed;
+      this.degraded=this.#failed||!this.#reserveReady;
+      if(!this.#reserveReady)this.#retryLater();
     }catch{
       this.#tables.clear();
       this.#readCheckpoint=undefined;
