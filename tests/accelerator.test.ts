@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, readFileSync } from "node:fs";
-import { accelerator, percentiles } from "../src/core/accelerator.ts";
+import { accelerator, createCallQuota, percentiles } from "../src/core/accelerator.ts";
+import { McpWireResult } from "../src/core/wire-result.ts";
 import { HttpMetrics, summarize } from "../src/core/observability.ts";
 import type { AuditRecord } from "../src/core/audit.ts";
 
@@ -65,3 +66,49 @@ test("Rust acceleration preserves audit and HTTP metrics", {skip: !available}, (
   assert.deepEqual(mode("rust", () => summarize(events)), mode("typescript", () => summarize(events)));
   assert.deepEqual(mode("rust", () => metrics.summary()), mode("typescript", () => metrics.summary()));
 });
+
+test("quota engines preserve window boundaries, rejection and independent profiles", () => {
+  for (const engine of available ? ["typescript", "rust"] : ["typescript"]) mode(engine, () => {
+    const quota = createCallQuota(128, 100), other = createCallQuota(128, 100);
+    for (let i = 0; i < 128; i++) {
+      assert.equal(quota.available(100 - (i % 5)), true);
+      assert.equal(quota.record(100 - (i % 5)), true);
+    }
+    assert.equal(quota.available(195), false);
+    assert.equal(quota.record(195), false);
+    assert.equal(other.available(195), true);
+    assert.equal(quota.available(196), true);
+    assert.equal(quota.record(196), true);
+    assert.equal(quota.available(200), true);
+  });
+});
+
+test("wire codec preserves JSON, Unicode and exact depth/byte limits in both engines", () => {
+  const nested = (depth: number, inner: unknown): unknown => {
+    for (let i = 0; i < depth; i++) inner = [inner];
+    return inner;
+  };
+  for (const engine of available ? ["typescript", "rust"] : ["typescript"]) mode(engine, () => {
+    const large = {content: [{type: "text", text: 'é\\"[{}]'.repeat(8000)}], structuredContent: {nested: nested(60, {})}};
+    assert.deepEqual(new McpWireResult(large).decode(), large);
+    assert.deepEqual(new McpWireResult(nested(64, "a".repeat(20000))).decode(), nested(64, "a".repeat(20000)));
+    assert.deepEqual(new McpWireResult(nested(64, [])).decode(), nested(64, []));
+    assert.throws(() => new McpWireResult(nested(65, "a".repeat(20000))).decode(), {code: "OUTPUT_TOO_LARGE"});
+    assert.throws(() => new McpWireResult(nested(65, 1)).decode(), {code: "OUTPUT_TOO_LARGE"});
+    assert.equal(new McpWireResult("é".repeat(131071)).decode(), "é".repeat(131071));
+    assert.throws(() => new McpWireResult("é".repeat(131072)).decode(), {code: "OUTPUT_TOO_LARGE"});
+    assert.deepEqual(new McpWireResult({ok: true}).decode(), {ok: true});
+  });
+});
+
+test("Rust transport scratch is cleared after valid and rejected responses", {skip: !available}, () => mode("rust", () => {
+  const wasm = accelerator()!;
+  const expectCleared = () => {
+    const pointer = wasm.wire_buffer();
+    assert.ok(new Uint8Array(wasm.memory.buffer, pointer, 256 * 1024).every(byte => byte === 0));
+  };
+  new McpWireResult({content: [{type: "text", text: "test".repeat(20000)}]}).decode();
+  expectCleared();
+  assert.throws(() => new McpWireResult("é".repeat(140000)).decode(), {code: "OUTPUT_TOO_LARGE"});
+  expectCleared();
+}));

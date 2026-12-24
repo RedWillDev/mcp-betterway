@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import type { StatementSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import type { JsonObject, RegisteredTool, ToolDefinition, ToolSummary } from "./types.ts";
 
@@ -50,6 +51,7 @@ function tokens(query: string): string[] {
 /** Local persistent catalog; no credentials or runtime connections are stored here. */
 export class ToolRegistry {
   #db: DatabaseSync;
+  #getTool: StatementSync;
   constructor(path = ":memory:") {
     this.#db = new DatabaseSync(path);
     this.#db.exec(`
@@ -73,6 +75,7 @@ export class ToolRegistry {
       INSERT INTO tool_search SELECT id, server, name, description, tags, groups FROM tools;
       COMMIT;
     `);
+    this.#getTool = this.#db.prepare("SELECT * FROM tools WHERE id = ?");
   }
 
   /** One atomic snapshot per upstream. A failed refresh preserves the old snapshot. */
@@ -115,7 +118,7 @@ export class ToolRegistry {
   }
 
   get(id: string): RegisteredTool | undefined {
-    const row = this.#db.prepare("SELECT * FROM tools WHERE id = ?").get(id) as unknown as ToolRow | undefined;
+    const row = this.#getTool.get(id) as unknown as ToolRow | undefined;
     return row && parseRow(row);
   }
 

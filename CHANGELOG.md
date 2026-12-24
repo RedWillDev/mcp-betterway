@@ -1,4 +1,16 @@
-# MCP Betterway — v1.1.0
+# MCP Betterway — v1.2.0
+
+Release stable locale : optimisation du transport et du routage avec Rust/Wasm.
+
+- Quotas glissants Rust indépendants par profil, avec maintien des limites, confirmations et du repli TypeScript.
+- Codec MCP de réponse borné et sérialisation unique pour stdio/HTTP, garde Rust des gros résultats et effacement du buffer Wasm.
+- Requête de résolution SQLite préparée, jusqu'à 375× sur le microbenchmark de 10 000 admissions, 2,10× sur le codec de 182 Ko par rapport à la v1.1.0.
+- Charge mixte de 8 000 appels, 32 clients, 1 000 outils : médiane 614 appels/s et p95 68,5 ms (gain de débit 11,0 % face à v1.1.0).
+- ABI 2, artefact Wasm et SHA-256 publiés après vérification par CI. Reconstruire ou remplacer le Wasm v1.1.0 lors de la mise à jour.
+
+[Détails des mesures et contrôles](docs/transport-rust.md).
+
+## v1.1.0
 
 Release stable locale avec accélération Rust progressive.
 

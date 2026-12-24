@@ -14,3 +14,4 @@
 - Phase 6 fusionnée dans `main` avec CI réussie (PR #4), 45 tests et charge de 1 000 appels réussis sur 1 000 outils.
 - Release 1.0.0 locale : validation de schémas et transport durcis, image Docker minimale, audits npm/Gitleaks/Trivy/Semgrep, compatibilité SDK MCP historique/moderne et clients Codex, Hermes, OpenCode vérifiée. Audit documenté, Code Mode expérimental. Publication GitHub conditionnée à la CI du tag.
 - Release 1.1.0 : profilage, découverte optimisée, accélérateur Rust/Wasm pour percentiles audit/HTTP, repli TypeScript, parité, build vérifiable et benchmark. Classement Wasm écarté après mesure du surcoût. Publication conditionnée aux tests et à la CI du tag.
+- Release 1.2.0 : quota glissant Rust par profil, codec MCP borné, registre préparé, ABI 2 et benchmark de 8 000 appels mixtes. Validation de parité et publication conditionnée à la CI du tag.

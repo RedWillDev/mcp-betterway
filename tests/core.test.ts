@@ -91,6 +91,22 @@ test("trusted read grant receives exact schema and routes only to its server", (
   await assert.rejects(gateway.callTool("beta:echo", {text: "hello"}), code("NOT_AVAILABLE"));
 }));
 
+test("large profile quota charges only authorized dispatches and recovers at the exact boundary", () => withRegistry(async registry => {
+  let now = 1000, dispatched = 0;
+  const gateway = new Gateway({registry, policy: new AccessPolicy([read]),
+    adapters: new Map([["alpha", {async call(){ dispatched++; return {ok: true}; }}]]),
+    validate: demoValidator, maxCalls: 128, windowMs: 100, clock: () => now});
+  await assert.rejects(gateway.callTool("beta:echo", {text: "denied"}), code("NOT_AVAILABLE"));
+  await assert.rejects(gateway.callTool(read.toolId, {}), code("INVALID_ARGUMENTS"));
+  for (let i = 0; i < 128; i++) await gateway.callTool(read.toolId, {text: "permitted"});
+  assert.equal(dispatched, 128);
+  now = 1099;
+  await assert.rejects(gateway.callTool(read.toolId, {text: "limited"}), code("RATE_LIMIT"));
+  now = 1100;
+  await gateway.callTool(read.toolId, {text: "recovered"});
+  assert.equal(dispatched, 129);
+}));
+
 test("homonymous calls target their own upstream adapter", () => withRegistry(async (registry) => {
   const gateway = new Gateway({registry, policy:new AccessPolicy([read,{toolId:"beta:echo",effect:"read"}]),
     adapters:new Map<string,ToolAdapter>([
