@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { Server } from "@modelcontextprotocol/server";
+import { Server, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import type { Gateway } from "../core/gateway.ts";
+import type { Method } from "../core/telemetry.ts";
 import { GatewayError } from "../core/errors.ts";
 import type { JsonObject } from "../core/types.ts";
 import { toolAlias } from "../core/registry.ts";
@@ -23,9 +24,32 @@ function requiredString(v:unknown){if(typeof v!=="string"||v.length>256)throw in
 
 /** Real MCP protocol surfaces; both call the same profile-bound Gateway. */
 export function buildServer(gateway:Gateway,mode:Mode,webSearch?:WebSearchRouter,codeMode?:CodeModeExecutor):Server{
-  const server=new Server({name:`mcp-betterway-${mode}`,version:VERSION},{capabilities:{tools:{listChanged:false}}});
+  const content=gateway.content;
+  const resources=!!content?.resources.size, prompts=!!content?.prompts.size;
+  const server=new Server({name:`mcp-betterway-${mode}`,version:VERSION},{capabilities:{
+    tools:{listChanged:false},...(resources?{resources:{listChanged:false,subscribe:false}}:{}),
+    ...(prompts?{prompts:{listChanged:false}}:{}),
+  }});
+  const observe=<T>(method:Method,work:()=>Promise<T>)=>
+    gateway.telemetry ? gateway.telemetry.observe(method,work) : work();
+  const read=async<T>(work:()=>Promise<T>)=>{
+    try{return await work();}
+    catch(error){
+      if(error instanceof ProtocolError && error.message==="Content unavailable")throw error;
+      throw new ProtocolError(ProtocolErrorCode.InternalError,"Content request failed");
+    }
+  };
+  if(content&&resources){
+    server.setRequestHandler("resources/list",request=>observe("resources/list",async()=>content.listResources(request.params?.cursor)));
+    server.setRequestHandler("resources/templates/list",async()=>({resourceTemplates:[]}));
+    server.setRequestHandler("resources/read",(request,ctx)=>observe("resources/read",()=>read(()=>content.read(gateway,request.params.uri,ctx.mcpReq.signal))));
+  }
+  if(content&&prompts){
+    server.setRequestHandler("prompts/list",request=>observe("prompts/list",async()=>content.listPrompts(request.params?.cursor)));
+    server.setRequestHandler("prompts/get",(request,ctx)=>observe("prompts/get",()=>read(()=>content.get(gateway,request.params.name,request.params.arguments??{},ctx.mcpReq.signal))));
+  }
   const authorized=()=>gateway.listTools(mode!=="native");
-  server.setRequestHandler("tools/list",async request=>{
+  server.setRequestHandler("tools/list",request=>observe("tools/list",async()=>{
     const universal=webSearch?.tool();
     const entries=[...(mode!=="native"?metaTools:[]),...(mode==="codemode"&&codeMode?[CODE_MODE_TOOL]:[]),...(universal?[universal]:[]),...authorized().map(tool=>({name:toolAlias(tool.id),description:tool.description??tool.name,inputSchema:{...tool.inputSchema,type:"object" as const},...(tool.outputSchema?.type==="object"?{outputSchema:{...tool.outputSchema,type:"object" as const}}:{})}))];
     const signature=createHash("sha256").update(JSON.stringify(entries)).digest("hex").slice(0,16);
@@ -35,8 +59,8 @@ export function buildServer(gateway:Gateway,mode:Mode,webSearch?:WebSearchRouter
     for(const entry of entries.slice(offset,offset+50)){const size=Buffer.byteLength(JSON.stringify(entry));if(page.length&&bytes+size>256*1024)break;page.push(entry);bytes+=size;}
     const next=offset+page.length;
     return {tools:page,...(next<entries.length?{nextCursor:`${signature}:${next}`}:{})};
-  });
-  server.setRequestHandler("tools/call",async (request,ctx)=>{
+  }));
+  server.setRequestHandler("tools/call",(request,ctx)=>observe("tools/call",async()=>{
     try{
       const {name}=request.params;const args=request.params.arguments??{};
       if(name===CODE_MODE_TOOL.name&&mode==="codemode"&&codeMode)return textResult(await codeMode.execute(args,ctx.mcpReq.signal));
@@ -62,6 +86,6 @@ export function buildServer(gateway:Gateway,mode:Mode,webSearch?:WebSearchRouter
       if(error instanceof GatewayError)return textResult({code:error.code,message:error.message,...(error.approvalId?{approvalId:error.approvalId}:{})},true);
       return textResult({code:"UPSTREAM_ERROR",message:"Tool call failed"},true);
     }
-  });
+  }));
   return server;
 }

@@ -13,3 +13,5 @@ Les contrôles supplémentaires de la v1.1.0 concernant l'accélérateur Rust/Wa
 Les contrôles ABI 2, l'isolation des quotas et les bornes du codec transport de la v1.2.0 sont décrits dans [transport et routage](docs/transport-rust.md#sécurité-et-compatibilité).
 
 Les contrôles ABI 3 de la v1.3.0 sont décrits dans [catalogues et schémas](docs/catalog-rust.md#sécurité-et-compatibilité).
+
+La v1.4.0 limite les accès au contenu par profil et les labels exportés à des valeurs fixes. Voir [droits et télémétrie](docs/content-telemetry.md).

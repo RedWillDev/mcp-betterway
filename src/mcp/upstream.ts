@@ -17,8 +17,11 @@ import type { IncidentLog, IncidentReason } from "../core/observability.ts";
 import { createOutputValidator, isSupportedSchema } from "./validator.ts";
 import { VERSION } from "../version.ts";
 import { McpWireResult } from "../core/wire-result.ts";
+import { fetchContent, type ContentSnapshot } from "./content.ts";
 
 interface State {
+  content?:ContentSnapshot;
+  contentRevision?:number;
   config: UpstreamConfig;
   client?: Client;
   pending?: Promise<void>;
@@ -153,6 +156,7 @@ export class Upstreams {
     }));
   }
   #offline(name: string, s: State, reason: IncidentReason) {
+    s.content=undefined;
     if (s.state !== "offline" || s.tools)
       this.#registry.replaceServer(name, []);
     s.state = "offline";
@@ -314,16 +318,25 @@ export class Upstreams {
             if(s.client===client)this.#scheduleNotification(name,s);
           },
         );
+        for(const kind of ["resources","prompts"] as const){
+          if(this.#config[kind]?.some(rule=>rule.server===name))
+            client.setNotificationHandler(`notifications/${kind}/list_changed`,()=>{
+              if(s.client===client){s.content=undefined;s.contentRevision=(s.contentRevision??0)+1;this.#scheduleNotification(name,s);}
+            });
+        }
         await client.connect(transport(s.config), { timeout: TIMEOUT });
       }
       const client = s.client;
       const { definitions, rejectedTools } = await this.#catalog(name, client);
+      const revision=s.contentRevision;
+      const content=await fetchContent(this.#config,name,client).catch(()=>undefined);
       if (this.#closed || s.client !== client) return;
       if (this.#expired(s)) {
         await this.#expire(name, s);
         return;
       }
       this.#registry.replaceServer(name, definitions);
+      if(revision===s.contentRevision)s.content=content;
       s.tools = definitions.length;
       s.rejectedTools = rejectedTools;
       s.state = "ready";
@@ -341,6 +354,11 @@ export class Upstreams {
       this.#offline(name, s, "refresh_failed");
       await client?.close().catch(() => {});
     }
+  }
+  content(server:string){
+    const s=this.#states.get(server);
+    if(this.#closed||!s?.client||!s.content||s.state!=="ready"||this.#expired(s))return undefined;
+    return {client:s.client,snapshot:s.content};
   }
   async #call(
     server: string,
