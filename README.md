@@ -2,7 +2,7 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **Version 1.4.0 — gateway local stable.** Outils, ressources et prompts MCP par profil, stdio et Streamable HTTP, découverte, approbations, recherche universelle, dashboard, Prometheus et OpenTelemetry. Accélérateur Rust/Wasm optionnel. Code Mode serveur expérimental et opt-in.
+> **Version 1.5.0 — gateway local stable.** Outils, ressources et prompts MCP par profil, OAuth fournisseurs, stdio et Streamable HTTP, découverte, approbations, recherche universelle, dashboard avec historique SQLite, Prometheus et OpenTelemetry. Accélérateur Rust/Wasm optionnel. Code Mode serveur expérimental et opt-in.
 
 ## Installer et tester
 
@@ -32,7 +32,7 @@ npm run benchmark:catalog
 npm run test:load:high
 ```
 
-Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. La v1.4.0 utilise l'ABI 3. Voir les [mesures catalogue et schémas](docs/catalog-rust.md) et la [documentation Rust](docs/rust.md) pour la vérification d'intégrité.
+Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. La v1.5.0 utilise l'ABI 3. Voir les [mesures catalogue et schémas](docs/catalog-rust.md) et la [documentation Rust](docs/rust.md) pour la vérification d'intégrité.
 
 ## Utiliser le gateway
 
@@ -48,7 +48,9 @@ Configurer le client Streamable HTTP sur `http://127.0.0.1:8765/mcp/discovery` o
 
 Pour connecter vos serveurs, configurer `servers` avec `transport: "stdio"`, `command`, `args` et éventuellement `envFrom`, ou `transport: "http"`, `url` et éventuellement `tokenEnv`. Les règles `tools` accordent explicitement les groupes, tags, effets et visibilité directe de chaque identifiant `serveur:outil`. Un outil sans règle approuvée reste inaccessible.
 
-Le HTTP entrant écoute uniquement sur loopback. Un jeton correspond à un profil et ses quotas partagés. Utiliser un profil distinct par identité. Les approbations et l'audit sont bornés et conservés en mémoire. Le validateur refuse les schémas non pris en charge, notamment les expressions régulières et références externes. Les tests du MVP utilisent des fixtures locales, et le test réseau de recherche web vérifie deux fournisseurs publics.
+Le HTTP entrant écoute uniquement sur loopback. Un jeton correspond à un profil et ses quotas partagés. Utiliser un profil distinct par identité. Les approbations restent en mémoire. Le validateur refuse les schémas non pris en charge, notamment les expressions régulières et références externes. Les tests du MVP utilisent des fixtures locales, et le test réseau de recherche web vérifie deux fournisseurs publics.
+
+Pour les serveurs HTTP, `servers.<nom>.oauth` active le flux client credentials ou le code d'autorisation avec PKCE. Pour conserver l'historique du dashboard, définir `administration.historyFile`. Voir [OAuth et historique SQLite](docs/oauth-history.md).
 
 ## Ressources, prompts et télémétrie
 
@@ -61,7 +63,7 @@ Le dashboard est disponible sur [http://127.0.0.1:8765/admin](http://127.0.0.1:8
 - Santé et catalogue paginé, groupes, profils et règles effectives.
 - Historique expurgé, trafic HTTP par surface, latences p50/p95, coûts estimés et incidents upstream.
 - Recommandations de visibilité pour les outils de lecture fréquemment utilisés et approbations opérateur.
-- Rétention et expiration des identifiants configurables. Les données d'observabilité sont bornées et conservées en mémoire pendant la vie du gateway.
+- Rétention et expiration des identifiants configurables. Historique en mémoire par défaut ou dans SQLite avec `administration.historyFile`.
 
 Voir le [guide opérateur](docs/administration.md) pour la configuration, les tests Chromium et les mesures de charge.
 

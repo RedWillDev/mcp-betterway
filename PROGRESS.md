@@ -17,3 +17,4 @@
 - Release 1.2.0 : quota glissant Rust par profil, codec MCP borné, registre préparé, ABI 2 et benchmark de 8 000 appels mixtes. Validation de parité et publication conditionnée à la CI du tag.
 - Release 1.3.0 : index de classement et budget de références Rust, instantanés identiques réutilisés, compilation Ajv optimisée. Benchmarks sur 10 000 outils, parité, sécurité et ABI 3. Publication conditionnée à la CI du tag.
 - Release 1.4.0 : droits sur les ressources et prompts, scrape Prometheus authentifié et traces OTLP. Tests locaux stdio/HTTP et collecteur. Publication conditionnée à la CI.
+- Release 1.5.0 : OAuth fournisseurs avec PKCE et client credentials, renouvellement, historique SQLite borné et navigation. Publication conditionnée à la CI.

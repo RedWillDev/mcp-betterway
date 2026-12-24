@@ -18,8 +18,10 @@ import { createOutputValidator, isSupportedSchema } from "./validator.ts";
 import { VERSION } from "../version.ts";
 import { McpWireResult } from "../core/wire-result.ts";
 import { fetchContent, type ContentSnapshot } from "./content.ts";
+import { OAuthSession } from "./oauth.ts";
 
 interface State {
+  oauth?:OAuthSession;
   content?:ContentSnapshot;
   contentRevision?:number;
   config: UpstreamConfig;
@@ -70,7 +72,7 @@ const boundedFetch: typeof fetch = async (input, init) => {
   });
 };
 
-function transport(config: UpstreamConfig) {
+function transport(config: UpstreamConfig,oauth?:OAuthSession) {
   if (config.transport === "stdio") {
     const env = Object.fromEntries(
       config.envFrom.map((name) => [name, secret(name)]),
@@ -89,7 +91,13 @@ function transport(config: UpstreamConfig) {
     : {};
   return new StreamableHTTPClientTransport(new URL(config.url), {
     requestInit: { headers, redirect: "error" },
-    fetch: boundedFetch,
+    ...(oauth?{authProvider:{token:()=>oauth.token()}}:{}),
+    fetch: oauth ? async(input,init)=>{
+      if(new URL(input instanceof Request?input.url:input).href!==config.url)throw new Error("OAuth resource mismatch");
+      const response=await boundedFetch(input,init);
+      if(response.status===401)oauth.invalidate(new Headers(init?.headers).get("authorization"));
+      return response;
+    } : boundedFetch,
   });
 }
 
@@ -324,7 +332,9 @@ export class Upstreams {
               if(s.client===client){s.content=undefined;s.contentRevision=(s.contentRevision??0)+1;this.#scheduleNotification(name,s);}
             });
         }
-        await client.connect(transport(s.config), { timeout: TIMEOUT });
+        if(s.config.transport==="http"&&s.config.oauth)
+          s.oauth??=new OAuthSession(name,s.config.url,s.config.oauth,this.#config.database);
+        await client.connect(transport(s.config,s.oauth), { timeout: TIMEOUT });
       }
       const client = s.client;
       const { definitions, rejectedTools } = await this.#catalog(name, client);

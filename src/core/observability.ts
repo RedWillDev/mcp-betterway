@@ -1,5 +1,6 @@
 import type { AuditRecord } from "./audit.ts";
 import { percentiles } from "./accelerator.ts";
+import type { HistoryStore } from "./history.ts";
 
 export type IncidentReason =
   "refresh_failed" | "connection_closed" | "credentials_expired";
@@ -14,6 +15,7 @@ export interface Incident {
 
 /** Active server incidents and expiring bounded resolved history, without raw errors. */
 export class IncidentLog {
+  #history?:HistoryStore;
   #active = new Map<string, Incident>();
   #resolved: Incident[] = [];
   #max: number;
@@ -23,7 +25,10 @@ export class IncidentLog {
     max = 256,
     retention = 86_400_000,
     clock: () => number = Date.now,
+    history?:HistoryStore,
   ) {
+    this.#history=history;
+    if(history)this.#resolved=history.load("incidents");
     this.#max = max;
     this.#retention = retention;
     this.#clock = clock;
@@ -49,6 +54,7 @@ export class IncidentLog {
     if (!incident) return;
     this.#active.delete(server);
     this.#resolved.push({ ...incident, resolvedAt: this.#clock() });
+    this.#history?.append("incidents",this.#resolved.at(-1)!);
     if (this.#resolved.length > this.#max) this.#resolved.shift();
   }
   prune() {
@@ -126,14 +132,16 @@ export function summarize(events: AuditRecord[]) {
 
 export type HttpSurface =
   "native" | "discovery" | "codemode" | "admin" | "other";
+export interface HttpObservation {
+  surface:HttpSurface;
+  status:number;
+  durationMs:number;
+  timestamp:number;
+}
 /** Fixed labels and bounded observations, including requests rejected before the gateway. */
 export class HttpMetrics {
-  #events: {
-    surface: HttpSurface;
-    status: number;
-    durationMs: number;
-    timestamp: number;
-  }[] = [];
+  #events:HttpObservation[]=[];
+  #history?:HistoryStore;
   #max: number;
   #retention: number;
   #clock: () => number;
@@ -141,7 +149,10 @@ export class HttpMetrics {
     max = 1000,
     retention = 86_400_000,
     clock: () => number = Date.now,
+    history?:HistoryStore,
   ) {
+    this.#history=history;
+    if(history)this.#events=history.load("http");
     this.#max = max;
     this.#retention = retention;
     this.#clock = clock;
@@ -154,6 +165,7 @@ export class HttpMetrics {
       timestamp: this.#clock(),
     });
     if (this.#events.length > this.#max) this.#events.shift();
+    this.#history?.append("http",this.#events.at(-1)!);
   }
   prune() {
     const cutoff = this.#clock() - this.#retention;

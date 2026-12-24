@@ -5,8 +5,11 @@ import { AccessPolicy } from "./core/policy.ts";
 import { toolId } from "./core/registry.ts";
 import type { Effect, ToolDefinition } from "./core/types.ts";
 
+export type OAuthConfig = {issuer:string;clientId:string;scope:string} & (
+  {flow:"client_credentials";clientSecretEnv:string} |
+  {flow:"authorization_code";keyEnv:string;redirectPort:number});
 export type UpstreamConfig = ({ transport:"stdio"; command:string; args:string[]; envFrom:string[]; cwd?:string } |
-  { transport:"http"; url:string; tokenEnv?:string }) & { credentialsExpireAt?:number };
+  { transport:"http"; url:string; tokenEnv?:string; oauth?:OAuthConfig }) & { credentialsExpireAt?:number };
 export interface ToolRule { id:string; groups:string[]; tags:string[]; effect:Effect; direct:boolean }
 export interface ProfileConfig { groups:string[]; deny:string[]; tokenEnv?:string; tokenExpiresAt?:number; maxCalls:number; maxConcurrent:number }
 export interface WebSearchProviderConfig {
@@ -19,7 +22,7 @@ export interface WebSearchConfig { providers: WebSearchProviderConfig[]; allowFa
 export interface CodeModeConfig { image: string; profiles: string[] }
 export interface ContentRule { server:string; key:string; profiles:string[] }
 export interface TelemetryConfig { prometheus:boolean; otlpEndpoint?:string }
-export interface AdministrationConfig { retentionMs:number; maxEvents:number; maxIncidents:number; approvalTtlMs:number }
+export interface AdministrationConfig { retentionMs:number; maxEvents:number; maxIncidents:number; approvalTtlMs:number; historyFile?:string }
 export const defaultAdministration:AdministrationConfig={retentionMs:86_400_000,maxEvents:1000,maxIncidents:256,approvalTtlMs:120_000};
 export interface Config { servers:Record<string,UpstreamConfig>; tools:ToolRule[]; profiles:Record<string,ProfileConfig>;
   resources?:ContentRule[]; prompts?:ContentRule[]; telemetry?:TelemetryConfig;
@@ -40,6 +43,25 @@ function int(v:unknown,min:number,max:number,name:string):number{if(typeof v!=="
 function expiry(value:unknown,configured:boolean):number|undefined{if(value===undefined)return; if(!configured)throw new Error("Credential expiration requires a configured credential");return int(value,1,8_640_000_000_000_000,"credential expiration");}
 function ruleId(v:unknown):string{const s=str(v,"tool id",193);const [server,name,...rest]=s.split(":");if(rest.length||!server||!name||toolId(server,name)!==s)throw new Error("Invalid tool id");return s;}
 
+function parseOAuth(value:unknown):OAuthConfig{
+  const o=rec(value,"OAuth");
+  const issuer=new URL(str(o.issuer,"OAuth issuer",2048));
+  if(issuer.username||issuer.password||issuer.search||issuer.hash||
+    !(issuer.protocol==="https:"||(issuer.protocol==="http:"&&["127.0.0.1","[::1]","localhost"].includes(issuer.hostname))))throw new Error("Invalid OAuth issuer");
+  const clientId=str(o.clientId,"OAuth client ID",256),scope=str(o.scope,"OAuth scope",512);
+  if(!/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/.test(scope)||/[\s\p{Cc}]/u.test(clientId))throw new Error("Invalid OAuth client or scope");
+  const base={issuer:issuer.href.replace(/\/$/,""),clientId,scope};
+  if(o.flow==="client_credentials"){
+    keys(o,["issuer","clientId","scope","flow","clientSecretEnv"],"OAuth");
+    return {...base,flow:o.flow,clientSecretEnv:envName(o.clientSecretEnv)};
+  }
+  if(o.flow==="authorization_code"){
+    keys(o,["issuer","clientId","scope","flow","keyEnv","redirectPort"],"OAuth");
+    return {...base,flow:o.flow,keyEnv:envName(o.keyEnv),redirectPort:int(o.redirectPort,1024,65535,"redirect port")};
+  }
+  throw new Error("Unsupported OAuth flow");
+}
+
 /** Strict, bounded parser for an operator-supplied local config; rejects unknown fields. */
 export function parseConfig(value:unknown):Config{
   const raw=rec(value,"configuration");keys(raw,["servers","tools","profiles","pollIntervalMs","database","http","webSearch","codeMode","administration","resources","prompts","telemetry"],"configuration");
@@ -50,12 +72,13 @@ export function parseConfig(value:unknown):Config{
       keys(s,["transport","command","args","envFrom","cwd","credentialsExpireAt"],"stdio server");
       servers[name]={transport:"stdio",command:str(s.command,"command",1024),args:arr(s.args??[],x=>str(x,"argument",4096),64),envFrom:arr(s.envFrom??[],envName,32),...(s.cwd===undefined?{}:{cwd:str(s.cwd,"cwd",1024)})};
     }else if(s.transport==="http"){
-      keys(s,["transport","url","tokenEnv","credentialsExpireAt"],"HTTP server");
+      keys(s,["transport","url","tokenEnv","credentialsExpireAt","oauth"],"HTTP server");
       const url=new URL(str(s.url,"server URL",2048));
       if(url.username||url.password||url.hash||!(url.protocol==="https:"||(url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname))))throw new Error("Upstream URL must use HTTPS or loopback HTTP without embedded credentials");
-      servers[name]={transport:"http",url:url.toString(),...(s.tokenEnv===undefined?{}:{tokenEnv:envName(s.tokenEnv)})};
+      if(s.oauth!==undefined&&(s.tokenEnv!==undefined||url.search||url.href.includes("?")))throw new Error("Conflicting OAuth configuration");
+      servers[name]={transport:"http",url:url.toString(),...(s.tokenEnv===undefined?{}:{tokenEnv:envName(s.tokenEnv)}),...(s.oauth===undefined?{}:{oauth:parseOAuth(s.oauth)})};
     }else throw new Error("Unsupported upstream transport");
-    const server=servers[name];const expires=expiry(s.credentialsExpireAt,server.transport==="stdio"?server.envFrom.length>0:!!server.tokenEnv);
+    const server=servers[name];const expires=expiry(s.credentialsExpireAt,server.transport==="stdio"?server.envFrom.length>0:!!(server.tokenEnv||server.oauth));
     if(expires!==undefined)server.credentialsExpireAt=expires;
   }
   if(Object.keys(servers).length>64)throw new Error("Too many servers");
@@ -104,7 +127,10 @@ export function parseConfig(value:unknown):Config{
       telemetry.otlpEndpoint=url.href;
     }
   }
-  const a=rec(raw.administration??{},"administration");keys(a,["retentionMs","maxEvents","maxIncidents","approvalTtlMs"],"administration");
+  const a=rec(raw.administration??{},"administration");keys(a,["retentionMs","maxEvents","maxIncidents","approvalTtlMs","historyFile"],"administration");
+  const database=str(raw.database??":memory:","database",1024);
+  if(a.historyFile===":memory:")throw new Error("History requires a file");
+  if(database===":memory:"&&Object.values(servers).some(s=>s.transport==="http"&&s.oauth?.flow==="authorization_code"))throw new Error("OAuth login requires a persistent database");
   const administration={retentionMs:int(a.retentionMs??defaultAdministration.retentionMs,1000,30*86_400_000,"retentionMs"),maxEvents:int(a.maxEvents??defaultAdministration.maxEvents,1,10_000,"maxEvents"),maxIncidents:int(a.maxIncidents??defaultAdministration.maxIncidents,1,1000,"maxIncidents"),approvalTtlMs:int(a.approvalTtlMs??defaultAdministration.approvalTtlMs,1000,600_000,"approvalTtlMs")};
   let webSearch: WebSearchConfig | undefined;
   if(raw.webSearch!==undefined){
@@ -130,7 +156,7 @@ export function parseConfig(value:unknown):Config{
     if(!enabled.length||new Set(enabled).size!==enabled.length||enabled.some(p=>!profiles[p]))throw new Error("Invalid Code Mode profiles");
     codeMode={image,profiles:enabled};
   }
-  return {servers,tools,profiles,resources:content("resources"),prompts:content("prompts"),...(telemetry?{telemetry}:{}),pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database:str(raw.database??":memory:","database",1024),http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)}),...(adminExpiry===undefined?{}:{adminTokenExpiresAt:adminExpiry})},...(webSearch?{webSearch}:{}),...(codeMode?{codeMode}:{}),administration};
+  return {servers,tools,profiles,resources:content("resources"),prompts:content("prompts"),...(telemetry?{telemetry}:{}),pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database,http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)}),...(adminExpiry===undefined?{}:{adminTokenExpiresAt:adminExpiry})},...(webSearch?{webSearch}:{}),...(codeMode?{codeMode}:{}),administration:{...administration,...(a.historyFile===undefined?{}:{historyFile:str(a.historyFile,"history file",1024)})}};
 }
 export function loadConfig(path:string):Config{
   if(statSync(path).size>1024*1024)throw new Error("Configuration exceeds 1 MiB");
@@ -139,6 +165,7 @@ export function loadConfig(path:string):Config{
   const base=dirname(resolve(path));
   for(const server of Object.values(config.servers))if(server.transport==="stdio")server.cwd=resolve(base,server.cwd??".");
   if(config.database!==":memory:")config.database=resolve(base,config.database);
+  if(config.administration?.historyFile)config.administration.historyFile=resolve(base,config.administration.historyFile);
   return config;
 }
 export function policyFor(config:Config,profile:string):AccessPolicy{
