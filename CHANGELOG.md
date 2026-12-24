@@ -1,4 +1,14 @@
-# MCP Betterway — v1.2.0
+# MCP Betterway — v1.3.0
+
+Release stable locale avec index de classement compact Rust/Wasm et garde de références JSON Schema.
+
+- Sur 10 000 outils, recherche à chaud 1,88× plus rapide et rafraîchissement sans changement 6,09× plus rapide face à v1.2.0. La première recherche large construit l'index.
+- Contrôle des références 3,30× plus rapide. Sur 256 schémas simples, compilation et validation 12,18× plus rapides grâce à la réutilisation Ajv.
+- Isolation des droits, cache cohérent avec SQLite persistant, tests de parité et ABI 3. Installer l'artefact Wasm correspondant à cette release.
+
+[Détails des mesures et contrôles](docs/catalog-rust.md).
+
+## v1.2.0
 
 Release stable locale : optimisation du transport et du routage avec Rust/Wasm.
 

@@ -37,6 +37,7 @@ jobs:
       - run: npm test
       - run: npm run benchmark:rust
       - run: npm run benchmark:transport
+      - run: npm run benchmark:catalog
       - run: npm run demo
       - run: npm run benchmark
       - run: npm run test:load

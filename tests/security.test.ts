@@ -268,3 +268,19 @@ test(
     }
   },
 );
+test("schema compilation keeps local reference scopes and cached validators independent", () => {
+  const validate = createValidator();
+  const plain = {type: "object", properties: {value: {type: "string", maxLength: 3}}, required: ["value"]};
+  assert.equal(validate(plain, {value: "abc"}), true);
+  for (const draft of ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"]) {
+    const schema = (type: string) => ({
+      $schema: draft, type: "object", definitions: {value: {type}},
+      properties: {value: {$ref: "#/definitions/value"}}, required: ["value"],
+    });
+    assert.equal(validate(schema("string"), {value: "abc"}), true);
+    assert.equal(validate(schema("integer"), {value: 1}), true);
+    assert.equal(validate(schema("integer"), {value: "abc"}), false);
+    assert.equal(validate(schema("string"), {value: 1}), false);
+  }
+  assert.equal(validate(plain, {value: "abcd"}), false);
+});

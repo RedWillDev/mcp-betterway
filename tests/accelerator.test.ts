@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, rmSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { accelerator, createCallQuota, percentiles } from "../src/core/accelerator.ts";
 import { McpWireResult } from "../src/core/wire-result.ts";
 import { HttpMetrics, summarize } from "../src/core/observability.ts";
 import type { AuditRecord } from "../src/core/audit.ts";
+import { ToolRegistry } from "../src/core/registry.ts";
+import { isSafeSchema } from "../src/mcp/validator.ts";
+import type { JsonObject } from "../src/core/types.ts";
 
 const binary = new URL("../dist/betterway_accelerator.wasm", import.meta.url);
 const available = existsSync(binary);
@@ -38,7 +43,7 @@ test("Rust artifact ABI is isolated and bounded", {skip: !available}, () => {
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const instance = new WebAssembly.Instance(module);
   const memory = instance.exports.memory as WebAssembly.Memory;
-  assert.throws(() => memory.grow(65), RangeError);
+  assert.throws(() => memory.grow(257), RangeError);
   assert.ok(mode("rust", () => accelerator()));
 });
 
@@ -112,3 +117,62 @@ test("Rust transport scratch is cleared after valid and rejected responses", {sk
   assert.throws(() => new McpWireResult("é".repeat(140000)).decode(), {code: "OUTPUT_TOO_LARGE"});
   expectCleared();
 }));
+
+test("large Rust indexes match TypeScript authorization, search and snapshots", {skip: !available}, () => {
+  const dir = mkdtempSync(join(tmpdir(), "betterway-index-"));
+  const file = join(dir, "catalog.sqlite");
+  const writer = new ToolRegistry(file), reader = new ToolRegistry(file);
+  const tools = Array.from({length: 300}, (_, i) => ({
+    name: `weather_${i}`, description: i % 2 ? "Weather MÉTÉO 🌦" : "Weather wind\0forecast",
+    inputSchema: {type: "object"}, tags: ["forecast", "wind"], groups: [i % 2 ? "one" : "two"],
+  }));
+  const granted = tools.filter((_, i) => i % 5).map(tool => `srv:${tool.name}`);
+  try {
+    reader.replaceServer("srv", tools);
+    const queries = ["weather", "météo", "WEATHER_42", "weather forecast", "", "☃"];
+    for (const query of queries) for (const filters of [{}, {group: "two"}, {server: "elsewhere"}]) {
+      assert.deepEqual(mode("rust", () => reader.search(query, granted, 12, filters)),
+        mode("typescript", () => reader.search(query, granted, 12, filters)));
+    }
+    const exact = () => reader.search("weather_42", granted, 1)[0];
+    mode("rust", () => {
+      const before = exact();
+      before.tags.push("caller mutation");
+      assert.ok(!exact().tags.includes("caller mutation"));
+      writer.replaceServer("srv", tools.map(tool => ({...tool, description: "external refresh"})));
+      assert.equal(exact().description, "external refresh");
+      reader.replaceServer("srv", tools);
+      assert.equal(exact().description, before.description);
+      assert.throws(() => reader.replaceServer("srv", [tools[0], tools[0]]));
+      assert.equal(exact().id, "srv:weather_42");
+      reader.replaceServer("srv", []);
+      assert.deepEqual(reader.search("weather", granted), []);
+    });
+  } finally {
+    reader.close(); writer.close();
+    rmSync(file, {force: true});
+    rmdirSync(dir);
+  }
+});
+
+test("Rust schema graph preserves rejection of cycles, large expansions and bad refs", {skip: !available}, () => {
+  const root = (defs: JsonObject, reference: string): JsonObject => ({
+    type: "object", description: "a".repeat(1100), $defs: defs,
+    properties: {value: {$ref: reference}},
+  });
+  const leaf = {type: "string", maxLength: 3};
+  const shared: JsonObject = {n0: leaf};
+  for (let i = 1; i <= 10; i++) shared[`n${i}`] = {allOf: [{$ref: `#/$defs/n${i-1}`}, {$ref: `#/$defs/n${i-1}`} ]};
+  const deep: JsonObject = {n0: leaf};
+  for (let i = 1; i <= 33; i++) deep[`n${i}`] = {$ref: `#/$defs/n${i-1}`};
+  const cases: [JsonObject, boolean][] = [
+    [root({"a/b~": leaf}, "#/$defs/a~1b~0"), true],
+    [root({loop: {$ref: "#/$defs/loop"}}, "#/$defs/loop"), false],
+    [root(shared, "#/$defs/n10"), false], [root(deep, "#/$defs/n33"), false],
+    [root({leaf}, "#/$defs/absent"), false], [root({leaf}, "https://example.test/schema"), false],
+    [root({leaf: {type: "string", pattern: "a"}}, "#/$defs/leaf"), false],
+  ];
+  for (const [schema, expected] of cases) for (const engine of ["typescript", "rust"]) {
+    assert.equal(mode(engine, () => isSafeSchema(schema)), expected);
+  }
+});

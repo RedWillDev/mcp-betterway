@@ -2,6 +2,8 @@ import { DatabaseSync } from "node:sqlite";
 import type { StatementSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import type { JsonObject, RegisteredTool, ToolDefinition, ToolSummary } from "./types.ts";
+import { accelerator } from "./accelerator.ts";
+import { buildRankIndex } from "./catalog-index.ts";
 
 const SERVER_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const TOOL_NAME = /^[a-zA-Z0-9_.-]{1,128}$/;
@@ -34,6 +36,7 @@ interface ToolRow {
   tags: string;
   groups: string;
 }
+type SummaryRow = Omit<ToolSummary, "tags" | "groups"> & {tags: string; groups: string};
 
 function parseRow(row: ToolRow): RegisteredTool {
   return {
@@ -52,6 +55,14 @@ function tokens(query: string): string[] {
 export class ToolRegistry {
   #db: DatabaseSync;
   #getTool: StatementSync;
+  #versionCheck?: StatementSync;
+  #indexVersion?: number;
+  #rankIndex?: ReturnType<typeof buildRankIndex>;
+  #matchIds: StatementSync;
+  #grantedIds: StatementSync;
+  #metadata: StatementSync;
+  #snapshots = new Map<string, string>();
+  #snapshotVersion?: number;
   constructor(path = ":memory:") {
     this.#db = new DatabaseSync(path);
     this.#db.exec(`
@@ -76,6 +87,10 @@ export class ToolRegistry {
       COMMIT;
     `);
     this.#getTool = this.#db.prepare("SELECT * FROM tools WHERE id = ?");
+    this.#metadata = this.#db.prepare("SELECT id, server, name, description, tags, groups FROM tools");
+    this.#matchIds = this.#db.prepare("SELECT id FROM tool_search WHERE tool_search MATCH ? AND id IN (SELECT value FROM json_each(?))");
+    this.#grantedIds = this.#db.prepare("SELECT id FROM tools WHERE id IN (SELECT value FROM json_each(?))");
+    if (path !== ":memory:") this.#versionCheck = this.#db.prepare("PRAGMA data_version");
   }
 
   /** One atomic snapshot per upstream. A failed refresh preserves the old snapshot. */
@@ -99,9 +114,21 @@ export class ToolRegistry {
         tags: labels(tool.tags), groups: labels(tool.groups) };
     });
     if (new Set(prepared.map((tool) => tool.id)).size !== prepared.length) throw new Error("Duplicate tool name");
+    const digest = createHash("sha256");
+    for (const tool of prepared) digest.update(`${JSON.stringify(tool)}\n`);
+    const signature = digest.digest("hex");
 
     this.#db.exec("BEGIN IMMEDIATE");
     try {
+      const version = Number(this.#versionCheck?.get()?.data_version ?? 0);
+      if (this.#snapshotVersion !== version) {
+        this.#snapshots.clear();
+        this.#snapshotVersion = version;
+      }
+      if (this.#snapshots.get(server) === signature) {
+        this.#db.exec("COMMIT");
+        return;
+      }
       this.#db.prepare("DELETE FROM tool_search WHERE server = ?").run(server);
       this.#db.prepare("DELETE FROM tools WHERE server = ?").run(server);
       const insert = this.#db.prepare("INSERT INTO tools VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
@@ -111,6 +138,9 @@ export class ToolRegistry {
         index.run(tool.id, server, tool.name, tool.description, tool.tags.join(" "), tool.groups.join(" "));
       }
       this.#db.exec("COMMIT");
+      this.#rankIndex = undefined;
+      if (this.#snapshots.size >= 64 && !this.#snapshots.has(server)) this.#snapshots.clear();
+      this.#snapshots.set(server, signature);
     } catch (error) {
       this.#db.exec("ROLLBACK");
       throw error;
@@ -136,13 +166,29 @@ export class ToolRegistry {
     if (grantedIds.length === 0) return [];
     const terms = tokens(query);
     const allowed = JSON.stringify(grantedIds);
+    const match = terms.map(term => `"${term}"*`).join(" OR ");
+    if (grantedIds.length >= 128 && accelerator()) {
+      const version = Number(this.#versionCheck?.get()?.data_version ?? 0);
+      if (this.#indexVersion !== version) this.#rankIndex = undefined;
+      if (this.#rankIndex !== null) {
+        const ids = (terms.length ? this.#matchIds.all(match, allowed) : this.#grantedIds.all(allowed)) as {id: string}[];
+        if (!ids.length) return [];
+        if (this.#rankIndex === undefined && ids.length >= 128) {
+          this.#rankIndex = buildRankIndex(this.#metadata.iterate() as unknown as Iterable<SummaryRow>);
+          this.#indexVersion = version;
+        }
+        if (this.#rankIndex && Number(this.#versionCheck?.get()?.data_version ?? 0) === version) {
+          const result = this.#rankIndex.rank(ids, query, terms, limit, filters);
+          if (result !== null) return result;
+        }
+      }
+    }
     // Expose no global BM25 statistics: rank only the authorized matches locally.
-    type SummaryRow = Omit<ToolSummary, "tags" | "groups"> & { tags: string; groups: string };
     const raw = (terms.length ? this.#db.prepare(`
       SELECT t.id, t.server, t.name, t.description, t.tags, t.groups FROM tool_search
       JOIN tools t ON t.id = tool_search.id
       WHERE tool_search MATCH ? AND tool_search.id IN (SELECT value FROM json_each(?))
-    `).all(terms.map((term) => `"${term}"*`).join(" OR "), allowed) : this.#db.prepare(`
+    `).all(match, allowed) : this.#db.prepare(`
       SELECT id, server, name, description, tags, groups FROM tools WHERE id IN (SELECT value FROM json_each(?))
     `).all(allowed)) as unknown as SummaryRow[];
     const normalizedQuery = query.toLowerCase();
@@ -180,5 +226,5 @@ export class ToolRegistry {
     return {total,items,next:rows.length>limit?items.at(-1)!.id:null};
   }
 
-  close(): void { this.#db.close(); }
+  close(): void { this.#rankIndex = undefined; this.#db.close(); }
 }

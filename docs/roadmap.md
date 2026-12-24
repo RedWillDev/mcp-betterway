@@ -81,6 +81,8 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 ## Surfaces de livraison proposées
 
+- Release stable v1.3.0 (gateway local) : index compact et classement Rust, rafraîchissement SQLite sans réécriture des instantanés identiques, contrôle Rust des références de schéma, réutilisation Ajv mesurée sur 256 schémas. Voir [catalogue et schémas](catalog-rust.md).
+
 - Release stable v1.2.0 (gateway local) : quotas glissants Rust/Wasm, codec borné des réponses MCP stdio/HTTP, requête de registre préparée et test de charge mixte de 8 000 appels. Voir [transport et routage](transport-rust.md).
 
 - Release stable v1.1.0 (gateway local) : optimisation de la recherche et intégration progressive de Rust/Wasm pour l'observabilité. Tests de parité et de sécurité, benchmark comparatif, construction par CI et artefact vérifié. Voir [accélération progressive](rust.md).
