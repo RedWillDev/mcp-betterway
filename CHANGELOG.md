@@ -1,4 +1,11 @@
-# MCP Betterway — v1.3.0
+# MCP Betterway — v1.4.0
+
+- Ressources et prompts MCP par profil, avec alias par serveur, pagination, validation des arguments et contrôle des ressources intégrées.
+- Quotas et limites de concurrence partagés avec les outils.
+- Export optionnel des métriques Prometheus sur `/metrics` avec jeton opérateur et des traces OpenTelemetry via OTLP HTTP/JSON.
+- Tests stdio et HTTP, refus entre profils, contrôle des données exportées. [Guide opérateur](docs/content-telemetry.md)
+
+## v1.3.0
 
 Release stable locale avec index de classement compact Rust/Wasm et garde de références JSON Schema.
 

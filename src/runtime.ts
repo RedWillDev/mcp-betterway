@@ -12,9 +12,12 @@ import { HttpMetrics, IncidentLog, summarize } from "./core/observability.ts";
 import type { AccessPolicy } from "./core/policy.ts";
 import type { AuditSink } from "./core/audit.ts";
 import { accelerator } from "./core/accelerator.ts";
+import { ProfileContent } from "./mcp/content.ts";
+import { Telemetry } from "./core/telemetry.ts";
 
 /** One connection pool, catalog and policy-bound Gateway per configured identity. */
 export class Runtime {
+  readonly telemetry?: Telemetry;
   readonly config: Config;
   readonly approvals: ApprovalQueue;
   readonly audit: AuditLog;
@@ -32,6 +35,7 @@ export class Runtime {
   constructor(config: Config, enableApprovals = false) {
     accelerator();
     this.config = config;
+    if(config.telemetry)this.telemetry=new Telemetry(config.telemetry);
     this.#registry = new ToolRegistry(config.database);
     const admin = config.administration ?? defaultAdministration;
     this.audit = new AuditLog(admin.maxEvents, admin.retentionMs);
@@ -60,6 +64,8 @@ export class Runtime {
       const policy = policyFor(config, profile);
       this.#policies.set(profile, policy);
       const gateway = new Gateway({
+        content:new ProfileContent(config,profile,server=>this.upstreams.content(server)),
+        telemetry:this.telemetry,
         profile,
         registry: this.#registry,
         policy,
@@ -259,6 +265,7 @@ export class Runtime {
     clearInterval(this.#retentionTimer);
     await this.#codeMode?.close();
     await this.upstreams.close();
+    await this.telemetry?.close();
     this.#registry.close();
   }
 }

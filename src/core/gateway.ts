@@ -7,6 +7,8 @@ import type { AuditSink } from "./audit.ts";
 import { createCallQuota } from "./accelerator.ts";
 import type { CallQuota } from "./accelerator.ts";
 import { McpWireResult } from "./wire-result.ts";
+import type { ProfileContent } from "../mcp/content.ts";
+import type { Telemetry } from "./telemetry.ts";
 
 const MAX_INPUT_BYTES = 64 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -33,6 +35,8 @@ function jsonSnapshot(value: unknown, limit: number, error: GatewayError): Json 
 
 /** Shared core for future native, discovery and code-mode surfaces. Local process only. */
 export class Gateway {
+  readonly content?:ProfileContent;
+  readonly telemetry?:Telemetry;
   #registry: ToolRegistry;
   #policy: AccessPolicy;
   #adapters: ReadonlyMap<string, ToolAdapter>;
@@ -51,10 +55,13 @@ export class Gateway {
   #directIds:Set<string>;
 
   constructor(options: { registry: ToolRegistry; policy: AccessPolicy;
+    content?:ProfileContent; telemetry?:Telemetry;
     adapters: ReadonlyMap<string, ToolAdapter>; validate: ArgumentValidator;
     maxConcurrent?: number; timeoutMs?: number; profile?:string; approvals?:ApprovalQueue;
     audit?:AuditSink; maxCalls?:number; windowMs?:number; clock?:()=>number }) {
     this.#registry = options.registry;
+    this.content=options.content;
+    this.telemetry=options.telemetry;
     this.#policy = options.policy;
     this.#directIds=new Set(options.policy.directIds());
     this.#adapters = new Map(options.adapters);
@@ -125,12 +132,33 @@ export class Gateway {
     let valid = false;
     try { valid = this.#validate(tool.inputSchema, snapshot) === true; } catch { /* fail closed */ }
     if (!valid) throw invalid;
+    return this.#dispatch(signal, cancel=>adapter.call(tool.name,snapshot as JsonObject,cancel,tool),onDispatch,()=>{
+      if(this.#approval) this.#approval.authorize(this.#profile,id,this.#policy.effect(id)!,tool.inputSchema,snapshot as JsonObject);
+      else this.#policy.assertCallable(id);
+    });
+  }
+
+  /** ProfileContent has already checked the exact grant and declared arguments. */
+  async read<T>(kind:"resource"|"prompt",signal:AbortSignal,work:(signal:AbortSignal)=>Promise<T>):Promise<T>{
+    const start=this.#clock();
+    let outcome="ok",dispatched=false;
+    try {
+      return await this.#dispatch(signal,async cancel=>new McpWireResult(await work(cancel)),()=>{dispatched=true;}) as T;
+    } catch(error) {
+      outcome=error instanceof GatewayError?error.code:"UPSTREAM_ERROR";
+      throw error;
+    } finally {
+      try{this.#audit?.({profile:this.#profile,toolId:"["+kind+"]",outcome,durationMs:Math.max(0,this.#clock()-start),dispatched});}catch{/* redact */ }
+    }
+  }
+
+  async #dispatch(signal:AbortSignal|undefined,work:(signal:AbortSignal)=>Promise<Json|McpWireResult>,onDispatch:()=>void,authorize?:()=>void):Promise<Json>{
+    if(signal?.aborted)throw new GatewayError("TIMEOUT","Call canceled");
     const now=this.#clock();
     if(!this.#quota.available(now))throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");
     if (this.#active >= this.#maxConcurrent) throw new GatewayError("BUSY", "Too many active calls");
     // A grant's effect is administrator-defined, never accepted from upstream tool annotations.
-    if(this.#approval) this.#approval.authorize(this.#profile,id,this.#policy.effect(id)!,tool.inputSchema,snapshot as JsonObject);
-    else this.#policy.assertCallable(id);
+    authorize?.();
     if(!this.#quota.record(now))throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");
 
     // Keep timed-out calls counted until the adapter actually settles. Never retry automatically.
@@ -140,7 +168,7 @@ export class Gateway {
     const operation = Promise.resolve().then(() => {
       if(controller.signal.aborted)throw new GatewayError("TIMEOUT","Tool call canceled");
       onDispatch();
-      return adapter.call(tool.name, snapshot as JsonObject, controller.signal,tool);
+      return work(controller.signal);
     })
       .then((result) => result instanceof McpWireResult ? result.decode() : jsonSnapshot(result, MAX_OUTPUT_BYTES,
         new GatewayError("OUTPUT_TOO_LARGE", "Tool result exceeds limits or is not JSON")),

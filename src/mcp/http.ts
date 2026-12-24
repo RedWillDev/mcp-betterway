@@ -32,7 +32,7 @@ export async function serveHttp(runtime:Runtime,auth:TokenAuth,port=runtime.conf
     const path=req.url??"",start=performance.now();
     const surface:HttpSurface=path==="/mcp/native"?"native":path==="/mcp/discovery"?"discovery":path==="/mcp/codemode"?"codemode":path==="/admin"||path.startsWith("/admin/")?"admin":"other";
     let recorded=false;
-    const record=(status:number)=>{if(recorded)return;recorded=true;runtime.httpMetrics.record(surface,status,Math.round(performance.now()-start));};
+    const record=(status:number)=>{if(recorded)return;recorded=true;runtime.httpMetrics.record(surface,status,Math.round(performance.now()-start));runtime.telemetry?.http(surface,status);};
     res.once("finish",()=>record(res.statusCode));res.once("close",()=>record(res.writableFinished?res.statusCode:499));
     res.setHeader("Cache-Control","no-store");
     // Binding loopback is necessary but not sufficient: protect against DNS rebinding and browser origins.
@@ -46,6 +46,16 @@ export async function serveHttp(runtime:Runtime,auth:TokenAuth,port=runtime.conf
     }
     const principal=auth.authenticate(req.headers.authorization);
     if(!principal){res.setHeader("WWW-Authenticate","Bearer");send(res,401,{error:"Unauthorized"});return;}
+    if(path==="/metrics"&&runtime.config.telemetry?.prometheus){
+      if(principal!=="admin"||req.method!=="GET"){send(res,403,{error:"Operator access required"});return;}
+      const registry=runtime.telemetry!.registry;
+      try {
+        const body=await registry.metrics();
+        res.writeHead(200,{"Content-Type":registry.contentType,"X-Content-Type-Options":"nosniff"});
+        res.end(body);
+      }catch{send(res,500,{error:"Metrics unavailable"});}
+      return;
+    }
     if(path==="/admin/approvals"&&req.method==="GET"&&principal==="admin"){send(res,200,runtime.approvals.list());return;}
     if(path==="/admin/audit"&&req.method==="GET"&&principal==="admin"){send(res,200,runtime.audit.list());return;}
     if(path==="/admin/health"&&req.method==="GET"&&principal==="admin"){send(res,200,runtime.upstreams.health());return;}

@@ -17,9 +17,12 @@ export interface WebSearchProviderConfig {
 }
 export interface WebSearchConfig { providers: WebSearchProviderConfig[]; allowFallback: boolean }
 export interface CodeModeConfig { image: string; profiles: string[] }
+export interface ContentRule { server:string; key:string; profiles:string[] }
+export interface TelemetryConfig { prometheus:boolean; otlpEndpoint?:string }
 export interface AdministrationConfig { retentionMs:number; maxEvents:number; maxIncidents:number; approvalTtlMs:number }
 export const defaultAdministration:AdministrationConfig={retentionMs:86_400_000,maxEvents:1000,maxIncidents:256,approvalTtlMs:120_000};
 export interface Config { servers:Record<string,UpstreamConfig>; tools:ToolRule[]; profiles:Record<string,ProfileConfig>;
+  resources?:ContentRule[]; prompts?:ContentRule[]; telemetry?:TelemetryConfig;
   pollIntervalMs:number; database:string; http:{port:number;adminTokenEnv?:string;adminTokenExpiresAt?:number}; webSearch?: WebSearchConfig; codeMode?: CodeModeConfig; administration?:AdministrationConfig }
 
 const ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -39,7 +42,7 @@ function ruleId(v:unknown):string{const s=str(v,"tool id",193);const [server,nam
 
 /** Strict, bounded parser for an operator-supplied local config; rejects unknown fields. */
 export function parseConfig(value:unknown):Config{
-  const raw=rec(value,"configuration");keys(raw,["servers","tools","profiles","pollIntervalMs","database","http","webSearch","codeMode","administration"],"configuration");
+  const raw=rec(value,"configuration");keys(raw,["servers","tools","profiles","pollIntervalMs","database","http","webSearch","codeMode","administration","resources","prompts","telemetry"],"configuration");
   const servers:Record<string,UpstreamConfig>=Object.create(null);
   for(const [name,v] of Object.entries(rec(raw.servers,"servers"))){
     id(name,"server name");const s=rec(v,"server");
@@ -73,6 +76,34 @@ export function parseConfig(value:unknown):Config{
   if(Object.keys(profiles).length>64)throw new Error("Too many profiles");
   const h=rec(raw.http??{},"http");keys(h,["port","adminTokenEnv","adminTokenExpiresAt"],"http");
   const adminExpiry=expiry(h.adminTokenExpiresAt,h.adminTokenEnv!==undefined);
+  function content(kind:"resources"|"prompts") {
+    const field=kind==="resources"?"uri":"name";
+    const seen=new Set<string>();
+    return arr(raw[kind]??[],value=>{
+      const rule=rec(value,kind);keys(rule,["server",field,"profiles"],kind);
+      const server=id(rule.server,"server"), key=str(rule[field],field,2048);
+      if(!servers[server]||seen.has(server+"\0"+key))throw new Error("Unknown server or duplicate content rule");
+      if(kind==="prompts")toolId(server,key);
+      else if(!/^[A-Za-z][A-Za-z0-9+.-]*:/.test(key)||/[\s\p{Cc}]/u.test(key))throw new Error("Invalid resource URI");
+      seen.add(server+"\0"+key);
+      const allowed=arr(rule.profiles,v=>id(v,"profile"),64);
+      if(!allowed.length||new Set(allowed).size!==allowed.length||allowed.some(p=>!profiles[p]))throw new Error("Invalid content profiles");
+      return {server,key,profiles:allowed};
+    },1000);
+  }
+  let telemetry:TelemetryConfig|undefined;
+  if(raw.telemetry!==undefined){
+    const t=rec(raw.telemetry,"telemetry");keys(t,["prometheus","otlpEndpoint"],"telemetry");
+    if(t.prometheus!==undefined&&typeof t.prometheus!=="boolean")throw new Error("Invalid Prometheus flag");
+    if(t.prometheus&&!h.adminTokenEnv)throw new Error("Prometheus requires an administrator token");
+    telemetry={prometheus:t.prometheus===true};
+    if(t.otlpEndpoint!==undefined){
+      const url=new URL(str(t.otlpEndpoint,"OTLP endpoint",2048));
+      if(url.username||url.password||url.search||url.hash||url.pathname!=="/v1/traces"||
+        !(url.protocol==="https:"||(url.protocol==="http:"&&["127.0.0.1","[::1]","localhost"].includes(url.hostname))))throw new Error("Invalid OTLP endpoint");
+      telemetry.otlpEndpoint=url.href;
+    }
+  }
   const a=rec(raw.administration??{},"administration");keys(a,["retentionMs","maxEvents","maxIncidents","approvalTtlMs"],"administration");
   const administration={retentionMs:int(a.retentionMs??defaultAdministration.retentionMs,1000,30*86_400_000,"retentionMs"),maxEvents:int(a.maxEvents??defaultAdministration.maxEvents,1,10_000,"maxEvents"),maxIncidents:int(a.maxIncidents??defaultAdministration.maxIncidents,1,1000,"maxIncidents"),approvalTtlMs:int(a.approvalTtlMs??defaultAdministration.approvalTtlMs,1000,600_000,"approvalTtlMs")};
   let webSearch: WebSearchConfig | undefined;
@@ -99,7 +130,7 @@ export function parseConfig(value:unknown):Config{
     if(!enabled.length||new Set(enabled).size!==enabled.length||enabled.some(p=>!profiles[p]))throw new Error("Invalid Code Mode profiles");
     codeMode={image,profiles:enabled};
   }
-  return {servers,tools,profiles,pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database:str(raw.database??":memory:","database",1024),http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)}),...(adminExpiry===undefined?{}:{adminTokenExpiresAt:adminExpiry})},...(webSearch?{webSearch}:{}),...(codeMode?{codeMode}:{}),administration};
+  return {servers,tools,profiles,resources:content("resources"),prompts:content("prompts"),...(telemetry?{telemetry}:{}),pollIntervalMs:int(raw.pollIntervalMs??30_000,1000,300_000,"pollIntervalMs"),database:str(raw.database??":memory:","database",1024),http:{port:int(h.port??8765,1,65535,"port"),...(h.adminTokenEnv===undefined?{}:{adminTokenEnv:envName(h.adminTokenEnv)}),...(adminExpiry===undefined?{}:{adminTokenExpiresAt:adminExpiry})},...(webSearch?{webSearch}:{}),...(codeMode?{codeMode}:{}),administration};
 }
 export function loadConfig(path:string):Config{
   if(statSync(path).size>1024*1024)throw new Error("Configuration exceeds 1 MiB");
