@@ -2,7 +2,6 @@ import { Server } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { setTimeout as delay } from "node:timers/promises";
 
-const label = process.argv[2] ?? "fixture";
 const tools = Array.from({ length: 500 }, (_, i) => ({
   name: `tool_${i}`,
   description: `Search catalog data and ${i % 5 === 0 ? "weather" : "documents"} metadata`,
@@ -13,7 +12,7 @@ const tools = Array.from({ length: 500 }, (_, i) => ({
     additionalProperties: false,
   },
 }));
-serveStdio(() => {
+export function createLoadServer(label: string) {
   const server = new Server(
     { name: `load-${label}`, version: "1.0.0" },
     { capabilities: { tools: {} } },
@@ -29,14 +28,17 @@ serveStdio(() => {
   });
   server.setRequestHandler("tools/call", async ({ params }) => {
     await delay(params.arguments?.text === "burst" ? 50 : 2);
+    const text = `${label}:${params.name}:${params.arguments?.text}`;
     return {
       content: [
         {
           type: "text",
-          text: `${label}:${params.name}:${params.arguments?.text}`,
+          text: params.arguments?.text === "large" ? text + ":" + "é\\\"[{}]".repeat(8000) : text,
         },
       ],
     };
   });
   return server;
-});
+}
+
+if (import.meta.main) serveStdio(() => createLoadServer(process.argv[2] ?? "fixture"));

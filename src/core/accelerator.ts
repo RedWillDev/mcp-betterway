@@ -7,9 +7,15 @@ interface AcceleratorExports {
   abi_version(): number;
   reserve_values(len: number): number;
   percentile_pair(): number;
+  quota_init(limit: number, windowMs: number): number;
+  quota_available(now: number): number;
+  quota_record(now: number): number;
+  wire_buffer(): number;
+  wire_depth_ok(length: number): number;
 }
 
 let cached: AcceleratorExports | null | undefined;
+let compiled: WebAssembly.Module | undefined;
 
 export function accelerator(): AcceleratorExports | null {
   const mode = process.env.BETTERWAY_ACCELERATOR ?? "auto";
@@ -27,15 +33,70 @@ export function accelerator(): AcceleratorExports | null {
       if (WebAssembly.Module.imports(module).length) throw new Error("Accelerator must have no imports");
       const exports = new WebAssembly.Instance(module).exports as unknown as AcceleratorExports;
       if (!(exports.memory instanceof WebAssembly.Memory) || exports.memory.buffer.byteLength > 4 * 1024 * 1024 ||
-        typeof exports.abi_version !== "function" || exports.abi_version() !== 1 ||
-        typeof exports.reserve_values !== "function" || typeof exports.percentile_pair !== "function") {
+        typeof exports.abi_version !== "function" || exports.abi_version() !== 2 ||
+        typeof exports.reserve_values !== "function" || typeof exports.percentile_pair !== "function" ||
+        typeof exports.quota_init !== "function" || typeof exports.quota_available !== "function" ||
+        typeof exports.quota_record !== "function" || typeof exports.wire_buffer !== "function" ||
+        typeof exports.wire_depth_ok !== "function") {
         throw new Error("Incompatible accelerator ABI");
       }
+      compiled = module;
       cached = exports;
     } else cached = null;
   }
   if (!cached && mode === "rust") throw new Error("Rust accelerator is unavailable; run npm run build:rust");
   return cached;
+}
+
+export interface CallQuota {
+  available(now: number): boolean;
+  record(now: number): boolean;
+}
+
+/** One independent Wasm state per gateway/profile. No profile IDs or arguments cross the ABI. */
+export function createCallQuota(limit: number, windowMs: number): CallQuota {
+  if (limit >= 128 && accelerator() && compiled) {
+    const quota = new WebAssembly.Instance(compiled).exports as unknown as AcceleratorExports;
+    if (!quota.quota_init(limit, windowMs)) throw new Error("Invalid quota limits");
+    return { available: now => quota.quota_available(now) === 1, record: now => quota.quota_record(now) === 1 };
+  }
+  // The fallback preserves the original sliding-window semantics, even if the clock regresses.
+  let times: number[] = [];
+  return {
+    available(now) { times = times.filter(time => time > now - windowMs); return times.length < limit; },
+    record(now) { if (times.length >= limit) return false; times.push(now); return true; },
+  };
+}
+
+const MAX_WIRE_BYTES = 256 * 1024;
+const encoder = new TextEncoder();
+
+/** JSON from the trusted SDK serializer, bounded before handing it back to the protocol layer. */
+export function boundedWire(text: string): boolean {
+  const wasm = text.length >= 16 * 1024 ? accelerator() : null;
+  if (wasm) {
+    const pointer = wasm.wire_buffer();
+    const buffer = new Uint8Array(wasm.memory.buffer, pointer, MAX_WIRE_BYTES);
+    const {read, written} = encoder.encodeInto(text, buffer);
+    try { return read === text.length && wasm.wire_depth_ok(written) === 1; }
+    finally { buffer.fill(0, 0, written); }
+  }
+  if (Buffer.byteLength(text) > MAX_WIRE_BYTES) return false;
+  let depth = 0, quoted = false, escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (depth > 64 && char !== "]" && char !== "}" && char !== " " && char !== "\n" && char !== "\r" && char !== "\t") return false;
+    if (char === '"') quoted = true;
+    else if (char === "[" || char === "{") depth++;
+    else if (char === "]" || char === "}") { if (--depth < 0) return false; }
+  }
+  return depth === 0 && !quoted;
 }
 
 export function percentiles(values: readonly number[]): {p50: number | null; p95: number | null} {

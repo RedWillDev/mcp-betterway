@@ -4,6 +4,9 @@ import { AccessPolicy } from "./policy.ts";
 import { ToolRegistry,toolAlias } from "./registry.ts";
 import type { ApprovalQueue } from "./approvals.ts";
 import type { AuditSink } from "./audit.ts";
+import { createCallQuota } from "./accelerator.ts";
+import type { CallQuota } from "./accelerator.ts";
+import { McpWireResult } from "./wire-result.ts";
 
 const MAX_INPUT_BYTES = 64 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -43,7 +46,7 @@ export class Gateway {
   #maxCalls: number;
   #windowMs: number;
   #clock: ()=>number;
-  #calls: number[]=[];
+  #quota: CallQuota;
   #aliases?:Map<string,string>;
   #directIds:Set<string>;
 
@@ -70,6 +73,7 @@ export class Gateway {
         !Number.isInteger(this.#windowMs)||this.#windowMs<1||this.#windowMs>3_600_000) {
       throw new Error("Invalid gateway limits");
     }
+    this.#quota = createCallQuota(this.#maxCalls, this.#windowMs);
   }
 
   searchTools(query: string, limit = 10, filters:{server?:string;group?:string}={}) {
@@ -122,13 +126,12 @@ export class Gateway {
     try { valid = this.#validate(tool.inputSchema, snapshot) === true; } catch { /* fail closed */ }
     if (!valid) throw invalid;
     const now=this.#clock();
-    this.#calls=this.#calls.filter(t=>t>now-this.#windowMs);
-    if(this.#calls.length>=this.#maxCalls)throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");
+    if(!this.#quota.available(now))throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");
     if (this.#active >= this.#maxConcurrent) throw new GatewayError("BUSY", "Too many active calls");
     // A grant's effect is administrator-defined, never accepted from upstream tool annotations.
     if(this.#approval) this.#approval.authorize(this.#profile,id,this.#policy.effect(id)!,tool.inputSchema,snapshot as JsonObject);
     else this.#policy.assertCallable(id);
-    this.#calls.push(now);
+    if(!this.#quota.record(now))throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");
 
     // Keep timed-out calls counted until the adapter actually settles. Never retry automatically.
     const controller = new AbortController();
@@ -139,7 +142,7 @@ export class Gateway {
       onDispatch();
       return adapter.call(tool.name, snapshot as JsonObject, controller.signal,tool);
     })
-      .then((result) => jsonSnapshot(result, MAX_OUTPUT_BYTES,
+      .then((result) => result instanceof McpWireResult ? result.decode() : jsonSnapshot(result, MAX_OUTPUT_BYTES,
         new GatewayError("OUTPUT_TOO_LARGE", "Tool result exceeds limits or is not JSON")),
         () => { throw new GatewayError("UPSTREAM_ERROR", "Tool call failed"); })
       .finally(() => { this.#active--; });

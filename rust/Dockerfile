@@ -5,6 +5,6 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 RUN --network=none cargo fmt --check && cargo clippy --locked --offline --all-targets -- -D warnings \
     && cargo test --locked --offline \
-    && RUSTFLAGS='-C link-arg=--max-memory=4194304' cargo build --release --locked --offline --target wasm32-unknown-unknown
+    && RUSTFLAGS='-C link-arg=--max-memory=4194304 -C link-arg=-zstack-size=131072' cargo build --release --locked --offline --target wasm32-unknown-unknown
 FROM scratch
 COPY --from=build /build/target/wasm32-unknown-unknown/release/betterway_accelerator.wasm /betterway_accelerator.wasm

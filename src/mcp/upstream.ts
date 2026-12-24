@@ -6,7 +6,6 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { Config, UpstreamConfig } from "../config.ts";
 import { metadataFor } from "../config.ts";
 import type {
-  Json,
   JsonObject,
   ToolAdapter,
   ToolDefinition,
@@ -17,6 +16,7 @@ import { toolId } from "../core/registry.ts";
 import type { IncidentLog, IncidentReason } from "../core/observability.ts";
 import { createOutputValidator, isSupportedSchema } from "./validator.ts";
 import { VERSION } from "../version.ts";
+import { McpWireResult } from "../core/wire-result.ts";
 
 interface State {
   config: UpstreamConfig;
@@ -348,7 +348,7 @@ export class Upstreams {
     args: JsonObject,
     signal: AbortSignal,
     expected?: RegisteredTool,
-  ): Promise<Json> {
+  ): Promise<McpWireResult> {
     const s = this.#states.get(server);
     if (s && this.#expired(s)) {
       await this.#expire(server, s);
@@ -385,13 +385,11 @@ export class Upstreams {
       delete copy._meta;
       return copy;
     });
-    return JSON.parse(
-      JSON.stringify({
-        content,
-        structuredContent: result.structuredContent,
-        isError: result.isError,
-      }),
-    ) as Json;
+    return new McpWireResult({
+      content,
+      structuredContent: result.structuredContent,
+      isError: result.isError,
+    });
   }
   async close() {
     this.#closed = true;

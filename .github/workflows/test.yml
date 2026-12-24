@@ -36,9 +36,11 @@ jobs:
           echo "BETTERWAY_ACCELERATOR=rust" >> "$GITHUB_ENV"
       - run: npm test
       - run: npm run benchmark:rust
+      - run: npm run benchmark:transport
       - run: npm run demo
       - run: npm run benchmark
       - run: npm run test:load
+      - run: npm run test:load:high
       - name: Install Chromium for dashboard tests
         run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:dashboard

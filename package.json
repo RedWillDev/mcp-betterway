@@ -1,6 +1,6 @@
 {
   "name": "mcp-betterway",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,6 +21,8 @@
     "benchmark:codemode": "node tests/codemode-benchmark.ts",
     "test:dashboard": "node --test --test-isolation=none tests/dashboard.integration.ts",
     "test:load": "node tests/load.ts",
+    "test:load:high": "node tests/load.ts --high-load --mixed",
+    "benchmark:transport": "node tests/transport-benchmark.ts",
     "test:compat-codex": "node tests/compat-codex.ts",
     "test:compat-clients": "node tests/compat-clients.ts"
   },

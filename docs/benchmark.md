@@ -69,3 +69,7 @@ Décisions à prendre après mesure : seuil de déclenchement du Code Mode, nomb
 ## Accélération Rust (v1.1.0)
 
 `npm run build:rust` puis `npm run benchmark:rust` comparent les calculs de percentiles et les agrégations audit/HTTP exactes, transfert Wasm inclus. Voir les [résultats et décisions](rust.md).
+
+## Transport et routage (v1.2.0)
+
+`npm run benchmark:transport` compare les quotas et le contrôle/décodage de réponses avec les deux moteurs et le chemin de référence historique. `npm run test:load:high` envoie 8 000 appels depuis 32 clients HTTP à deux upstreams MCP réels de test (stdio et Streamable HTTP), avec réponses de grande taille. Voir [résultats et limites](transport-rust.md).

@@ -2,7 +2,7 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **Version 1.1.0 — gateway local stable.** Phases 0–6, registre SQLite/FTS5, transports MCP stdio et Streamable HTTP, découverte, profils, approbations, recherche universelle, dashboard et observabilité. Accélérateur Rust/Wasm pour les métriques et optimisation de la recherche. Code Mode serveur expérimental et opt-in. Exa et Purili ont été testés sur leurs endpoints MCP publics.
+> **Version 1.2.0 — gateway local stable.** Registre SQLite/FTS5, transports MCP stdio et Streamable HTTP, découverte, profils, approbations, recherche universelle, dashboard et observabilité. Rust/Wasm accélère les métriques, le quota de routage et le contrôle des réponses MCP. Code Mode serveur expérimental et opt-in. Exa et Purili ont été testés sur leurs endpoints MCP publics.
 
 ## Installer et tester
 
@@ -27,9 +27,11 @@ Optionnel et activé automatiquement quand `dist/betterway_accelerator.wasm` est
 ```bash
 npm run build:rust
 npm run benchmark:rust
+npm run benchmark:transport
+npm run test:load:high
 ```
 
-Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. Voir la [documentation Rust](docs/rust.md) pour les gains mesurés, la vérification d'intégrité et les limites.
+Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. Depuis la v1.2.0, l'ABI est en version 2 : reconstruire ou remplacer le fichier Wasm v1.1.0 lors de la mise à jour. Voir les [mesures transport et routage](docs/transport-rust.md) et la [documentation Rust](docs/rust.md) pour la vérification d'intégrité.
 
 ## Utiliser le gateway
 
@@ -134,6 +136,6 @@ L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas 
 
 ## Choix proposés
 
-TypeScript / Node.js 24 LTS (24.15.0 testé), SQLite et FTS5, SDK MCP officiel v2 et Ajv. Les adaptateurs universels et le broker Code Mode réutilisent ce noyau. Le runner isolé utilise JavaScript et QuickJS/Wasm dans Docker. Rust/Wasm accélère les percentiles des métriques audit et HTTP lorsque l'artefact est installé.
+TypeScript / Node.js 24 LTS (24.15.0 testé), SQLite et FTS5, SDK MCP officiel v2 et Ajv. Les adaptateurs universels et le broker Code Mode réutilisent ce noyau. Le runner isolé utilise JavaScript et QuickJS/Wasm dans Docker. Rust/Wasm accélère les percentiles, les quotas administrés à partir de 128 appels et le contrôle des réponses MCP à partir de 16 384 unités UTF-16 lorsque l'artefact est installé.
 
 Les choix sont révisables en fonction des mesures. Aucune clé API, configuration personnelle ni donnée privée ne doit être commise dans ce dépôt public.

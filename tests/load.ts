@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -9,6 +10,9 @@ import { serveHttp } from "../src/mcp/http.ts";
 import { ToolRegistry, toolAlias } from "../src/core/registry.ts";
 import { Gateway } from "../src/core/gateway.ts";
 import { AccessPolicy } from "../src/core/policy.ts";
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createLoadServer } from "../src/fixtures/load-upstream.ts";
 
 const percentile = (values: number[], p: number) =>
   Number(
@@ -61,13 +65,20 @@ function microbenchmark() {
     registry.close();
   }
 }
-const workers = 10,
-  perWorker = 100;
+const highLoad = process.argv.includes("--high-load");
+const mixed = process.argv.includes("--mixed");
+const workers = highLoad ? 32 : 10,
+  perWorker = highLoad ? 250 : 100;
+const upstreamHandler = mixed ? createMcpHandler(() => createLoadServer("beta")) : undefined;
+const upstreamHttp = upstreamHandler ? createServer(toNodeHandler(upstreamHandler)) : undefined;
+if (upstreamHttp) await new Promise<void>(resolve => upstreamHttp.listen(0, "127.0.0.1", resolve));
+const upstreamAddress = upstreamHttp?.address();
+const upstreamPort = typeof upstreamAddress === "object" && upstreamAddress ? upstreamAddress.port : undefined;
 const cfg = parseConfig({
   servers: Object.fromEntries(
     ["alpha", "beta"].map((name) => [
       name,
-      {
+      name === "beta" && mixed ? {transport: "http", url: `http://127.0.0.1:${upstreamPort}/mcp`} : {
         transport: "stdio",
         command: process.execPath,
         args: ["src/fixtures/load-upstream.ts", name],
@@ -85,8 +96,8 @@ const cfg = parseConfig({
   profiles: {
     load: {
       groups: ["load"],
-      maxCalls: 2000,
-      maxConcurrent: 16,
+      maxCalls: highLoad ? 10000 : 2000,
+      maxConcurrent: highLoad ? 64 : 16,
       tokenEnv: "LOAD_TOKEN",
     },
     limited: {
@@ -103,7 +114,7 @@ const cfg = parseConfig({
     },
   },
   http: { adminTokenEnv: "ADMIN_TOKEN" },
-  administration: { maxEvents: 2000 },
+  administration: { maxEvents: highLoad ? 10000 : 2000 },
 });
 const token = "L".repeat(32),
   limited = "Q".repeat(32),
@@ -155,7 +166,7 @@ try {
         const server = i % 2 ? "alpha" : "beta",
           name = `tool_${(i * workers + worker) % 500}`,
           id = `${server}:${name}`,
-          input = `${worker}-${i}`;
+          input = mixed && (i + worker) % 10 === 0 ? "large" : `${worker}-${i}`;
         const begin = performance.now();
         const result = await client.callTool(
           worker % 2
@@ -167,7 +178,8 @@ try {
         );
         timings.push(performance.now() - begin);
         assert.equal(Boolean(result.isError), false);
-        assert.equal(text(result), `${server}:${name}:${input}`);
+        const expected = `${server}:${name}:${input}`;
+        assert.equal(text(result), input === "large" ? expected + ":" + "é\\\"[{}]".repeat(8000) : expected);
       }
     }),
   );
@@ -219,6 +231,7 @@ try {
         microbenchmark: microbenchmark(),
         load: {
           catalog: 1000,
+          upstreams: mixed ? "stdio+http (10% large payloads)" : "stdio+stdio",
           workers,
           calls: timings.length,
           successful: timings.length,
@@ -241,4 +254,9 @@ try {
   await Promise.all(clients.map((c) => c.close().catch(() => {})));
   await http.close();
   await runtime.close();
+  await upstreamHandler?.close();
+  if (upstreamHttp) {
+    upstreamHttp.closeAllConnections();
+    await new Promise<void>((resolve, reject) => upstreamHttp.close(error => error ? reject(error) : resolve()));
+  }
 }

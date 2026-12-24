@@ -167,6 +167,7 @@ test(
             },
           },
           { name: "large", inputSchema: input },
+          { name: "wire_oversize", inputSchema: input },
         ],
       }));
       server.setRequestHandler("tools/call", async ({ params }) => {
@@ -175,6 +176,8 @@ test(
           return {
             content: [{ type: "text", text: "x".repeat(4 * 1024 * 1024 + 1) }],
           };
+        if (params.name === "wire_oversize")
+          return {content: [{type: "text", text: "é".repeat(140000)}]};
         return {
           content: [],
           structuredContent: {
@@ -205,6 +208,7 @@ test(
         "unsafe_output",
         "invalid_output_schema",
         "large",
+        "wire_oversize",
       ].map((name) => ({
         id: `test:${name}`,
         groups: ["read"],
@@ -218,7 +222,7 @@ test(
       const gateway = runtime.gateway("tester");
       assert.deepEqual(
         gateway.listTools().map((t) => t.name),
-        ["large", "valid", "wrong_output"],
+        ["large", "valid", "wire_oversize", "wrong_output"],
       );
       assert.equal(runtime.upstreams.health()[0].rejectedTools, 3);
       await assert.rejects(gateway.callTool("test:unsafe_input", {}), {
@@ -232,6 +236,7 @@ test(
         code: "NOT_AVAILABLE",
       });
       assert.ok(!called.includes("invalid_output_schema"));
+      await assert.rejects(gateway.callTool("test:wire_oversize", {}), {code: "OUTPUT_TOO_LARGE"});
       await assert.rejects(gateway.callTool("test:large", {}), {
         code: /^(UPSTREAM_ERROR|TIMEOUT)$/,
       });

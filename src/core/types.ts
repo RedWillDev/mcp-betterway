@@ -1,3 +1,5 @@
+import type { McpWireResult } from "./wire-result.ts";
+
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
 
@@ -34,7 +36,7 @@ export interface ToolSummary {
 
 /** Local, trusted adapters, not data returned by an untrusted MCP server. */
 export interface ToolAdapter {
-  call(name: string, args: JsonObject, signal: AbortSignal, tool?: RegisteredTool): Promise<Json>;
+  call(name: string, args: JsonObject, signal: AbortSignal, tool?: RegisteredTool): Promise<Json | McpWireResult>;
 }
 
 /** Must implement the tool's full input schema; unsupported schemas must reject. */
