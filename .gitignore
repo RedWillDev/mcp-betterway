@@ -11,5 +11,6 @@ data/
 *.sqlite-wal
 *.sqlite-journal
 *.pending.recovery*
+*.pending.reserve*
 *.log
 config.local.json

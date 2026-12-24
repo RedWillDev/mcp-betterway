@@ -1,4 +1,10 @@
-# MCP Betterway — v1.5.4
+# MCP Betterway — v1.5.5
+
+- Betterway préalloue une réserve pour l’historique SQLite. En cas de disque plein ou de quota atteint, il écrit dans deux emplacements alternés et vérifie l’intégrité de la dernière copie au redémarrage.
+- La CI vérifie la récupération de 42 événements après SIGKILL sur un volume sans bloc libre, puis leur transfert sans doublon après libération d’espace.
+- La réserve occupe environ 3,32 Mio avec les plafonds par défaut. Voir le [guide opérateur](https://github.com/RedWillDev/mcp-betterway/blob/v1.5.5/docs/oauth-history.md).
+
+## v1.5.4
 
 - Si l’écriture du fichier de secours échoue, Betterway garde les événements expurgés en mémoire dans les limites existantes. Il réessaie sans attendre de nouvel appel et tente une dernière écriture à l’arrêt.
 - Dès que le journal accepte les écritures, Betterway peut y transférer directement les événements en attente. Le dashboard retrouve son état normal après la reprise.
