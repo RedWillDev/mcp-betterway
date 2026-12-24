@@ -10,5 +10,6 @@ data/
 *.sqlite-shm
 *.sqlite-wal
 *.sqlite-journal
+*.pending.recovery*
 *.log
 config.local.json

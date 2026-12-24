@@ -1,4 +1,10 @@
-# MCP Betterway — v1.5.2
+# MCP Betterway — v1.5.3
+
+- Si le journal SQLite est verrouillé, Betterway conserve les événements expurgés dans `<historyFile>.pending.recovery`. Ce fichier respecte la rétention et les plafonds existants.
+- La reprise automatique transfère les événements au journal puis à la base principale. Un point de reprise dans chaque transaction évite les doublons après un arrêt brutal.
+- Les tests couvrent les verrous d’écriture et exclusifs, y compris les deux bases verrouillées simultanément. Voir le [guide opérateur](https://github.com/RedWillDev/mcp-betterway/blob/v1.5.3/docs/oauth-history.md).
+
+## v1.5.2
 
 - Les événements d’audit, observations HTTP et incidents résolus sont conservés dans un journal SQLite séparé pendant le verrouillage de l’historique. La reprise fonctionne après redémarrage et respecte la rétention.
 - Un point de reprise transactionnel empêche les doublons si le processus s’arrête après la validation de la transaction. Le dashboard retrouve son état normal après la reprise.
