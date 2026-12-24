@@ -8,6 +8,32 @@ import { parseConfig,TokenAuth } from "../src/config.ts";
 import { Runtime } from "../src/runtime.ts";
 import { serveHttp } from "../src/mcp/http.ts";
 
+test("SQLite resumes durable writes after a temporary writer lock",{timeout:10000},async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-lock-")),file=join(dir,"history.sqlite");
+  const cfg=parseConfig({
+    servers:{alpha:{transport:"stdio",command:process.execPath,args:["src/fixtures/upstream.ts","alpha"]}},
+    tools:[{id:"alpha:echo",groups:["read"],effect:"read"}],
+    profiles:{reader:{groups:["read"]}},
+    administration:{historyFile:file,maxEvents:3,maxIncidents:2,retentionMs:60000},
+  });
+  const runtime=new Runtime(cfg);
+  const lock=new DatabaseSync(file);
+  try{
+    runtime.httpMetrics.record("discovery",200,1);
+    lock.exec("BEGIN IMMEDIATE");
+    runtime.httpMetrics.record("discovery",200,2);
+    assert.equal(runtime.adminOverview().history,"degraded");
+    assert.equal(runtime.httpMetrics.summary().find(row=>row.surface==="discovery")?.requests,2);
+    lock.exec("ROLLBACK");
+    runtime.httpMetrics.record("discovery",200,3);
+  }finally{lock.close();await runtime.close();}
+  const restarted=new Runtime(cfg);
+  try{
+    assert.equal(restarted.adminOverview().history,"sqlite");
+    assert.equal(restarted.httpMetrics.summary().find(row=>row.surface==="discovery")?.requests,2);
+  }finally{await restarted.close();unlinkSync(file);rmdirSync(dir);}
+});
+
 test("SQLite history survives restart, enforces caps and stays operator-only",{timeout:20000},async()=>{
   const dir=mkdtempSync(join(tmpdir(),"betterway-history-")),file=join(dir,"history.sqlite");
   const cfg=parseConfig({

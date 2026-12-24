@@ -78,6 +78,7 @@ function attach(name:string, code:string, gateway:Gateway, webSearch:WebSearchRo
     if(signal.aborted){reject(canceled());return;}
     const child=spawn("docker",["start","-a","-i",name],{stdio:["pipe","pipe","ignore"],windowsHide:true});
     let finished=false, buffer="", traffic=0, outgoing=0, sequence=0, pending=0;
+    let result:Json|undefined;
     const brokerErrors=new Map<number,GatewayError>();
     const finish=(error?:GatewayError,value?:Json)=>{
       if(finished)return;
@@ -90,7 +91,12 @@ function attach(name:string, code:string, gateway:Gateway, webSearch:WebSearchRo
     const abort=()=>finish(canceled());
     signal.addEventListener("abort",abort,{once:true});
     child.on("error",()=>finish(unavailable()));
-    child.on("close",()=>{if(!finished)finish(new GatewayError("SCRIPT_ERROR","Sandbox exited before returning a result"));});
+    child.on("close",status=>{
+      if(finished)return;
+      if(status!==0||result===undefined||buffer.length!==0)return protocolError();
+      finish(undefined,result);
+    });
+    child.stdout.on("error",protocolError);
     child.stdin.on("error",()=>{if(!finished)protocolError();});
     const send=(message:unknown)=>{
       if(finished)return;
@@ -103,13 +109,16 @@ function attach(name:string, code:string, gateway:Gateway, webSearch:WebSearchRo
       if(finished)return;
       try{
         const message=rec(JSON.parse(line));
-        if(!message){protocolError();return;}
+        if(!message||result!==undefined){protocolError();return;}
         if(message.type==="result"){
           fields(message,["type","value"]);
           if(!Object.hasOwn(message,"value")||pending){protocolError();return;}
           const serialized=JSON.stringify(message.value);
           if(Buffer.byteLength(serialized)>MAX_RESULT){finish(new GatewayError("OUTPUT_TOO_LARGE","Code Mode result exceeds size limit"));return;}
-          finish(undefined,JSON.parse(serialized) as Json);return;
+          // Only accept a single terminal frame followed by a clean exit.
+          result=JSON.parse(serialized) as Json;
+          child.stdin.end();
+          return;
         }
         if(message.type==="error"){
           fields(message,["type","code","brokerId"]);

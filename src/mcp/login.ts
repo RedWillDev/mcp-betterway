@@ -48,12 +48,21 @@ export async function login(config:Config,name:string,show:(url:string)=>void){
     http.once("error",reject);
     http.listen(port,"127.0.0.1",resolve);
   });
-  const timer=setTimeout(()=>result.reject(new Error("OAuth login timed out")),180000);
+  const timer=setTimeout(()=>{
+    // Once the callback is consumed, the token exchange has its own deadline.
+    if(!used){
+      used=true;
+      result.reject(new Error("OAuth login timed out"));
+    }
+  },180000);
   try{
     show("http://"+address+launch);
     await result.promise;
   }finally{
     clearTimeout(timer);
-    await new Promise<void>(resolve=>http.close(()=>resolve()));
+    await new Promise<void>(resolve=>{
+      http.close(()=>resolve());
+      http.closeAllConnections();
+    });
   }
 }
