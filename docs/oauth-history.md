@@ -1,4 +1,4 @@
-# OAuth fournisseurs et historique SQLite — v1.5.1
+# OAuth fournisseurs et historique SQLite — v1.5.2
 
 ## Connexion à un serveur MCP
 
@@ -65,6 +65,10 @@ Activer `administration.historyFile` avec un chemin de fichier SQLite. Les chemi
 
 L'audit expurgé, les observations HTTP et les incidents résolus sont restaurés au démarrage. Les approbations, quotas et incidents actifs vivent en mémoire. Les limites `retentionMs`, `maxEvents` et `maxIncidents` s'appliquent aux données conservées. Les événements expirés sont purgés au démarrage et périodiquement. L'onglet Activité affiche le mode de stockage et permet de parcourir les événements par pages de 50. Une erreur d'écriture est signalée dans le dashboard. La base d'historique contient les noms de profils et outils autorisés, les états, durées et coûts estimés. Les arguments, résultats, jetons et identifiants refusés sont exclus.
 
-Après un verrou temporaire, les écritures suivantes reprennent. Les événements dont l’écriture a échoué restent en mémoire jusqu’au redémarrage. L’état dégradé signale cette perte de persistance pendant la session.
+Depuis la v1.5.2, Betterway écrit les événements expurgés dans un journal SQLite adjacent, par exemple `history.sqlite.pending.sqlite` pour `history.sqlite`. Conserver les deux fichiers ensemble dans le même dossier privé et accessible en écriture. Le journal respecte les limites par catégorie et la durée de rétention. Les événements déjà perdus avant la mise à jour restent indisponibles.
+
+Sous verrou, le dashboard indique un état dégradé. Si le verrou exclusif empêche la lecture, seuls les événements en attente sont visibles au démarrage. Betterway réessaie à chaque écriture et chaque seconde en période d’inactivité. Une fois la base accessible, la transaction enregistre les événements et leur point de reprise. Le journal est ensuite vidé, ce qui évite les doublons après un arrêt entre ces deux étapes.
+
+La reprise suppose que le journal reste accessible. Si le disque est plein ou si le journal lui-même refuse l’écriture, les événements concernés restent en mémoire et l’état dégradé persiste pendant la session.
 
 Les tests locaux utilisent un émetteur OAuth et un serveur MCP de test, une vraie base SQLite et le dashboard Chromium. Ils couvrent les refus, le renouvellement, le chiffrement, la reprise, la rétention et l'accès opérateur. [Autorisation MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) · [OAuth pour applications natives](https://www.rfc-editor.org/rfc/rfc8252.html) · [SQLite dans Node.js](https://nodejs.org/api/sqlite.html)

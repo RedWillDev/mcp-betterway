@@ -79,6 +79,12 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 **Avancement :** dashboard local authentifié, historique expurgé et métriques HTTP/outil/profil, coûts estimés réglables, recommandations manuelles, expiration des identifiants et incidents upstream avec récupération. Tests Chromium et charge reproductible de 1 000 appels sur 1 000 outils, optimisations mesurées de FTS et de résolution des alias. Voir [guide opérateur](administration.md).
 
+## v1.5.2 — Reprise de l’historique SQLite
+
+- [x] Conserver les événements en attente dans un journal SQLite borné, avec reprise automatique après déverrouillage.
+- [x] Vérifier le redémarrage sous verrou d’écriture et exclusif, la rétention et l’absence de doublons après validation de la transaction.
+- Publication après validation de la CI. Périmètre fonctionnel identique à la v1.5.1.
+
 ## v1.5.1 — Sécurité et stabilité
 
 - [x] Code Mode local expérimental, résultat unique et sortie propre du conteneur.

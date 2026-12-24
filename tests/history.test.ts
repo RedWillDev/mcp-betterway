@@ -1,38 +1,97 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync,readFileSync,unlinkSync,rmdirSync } from "node:fs";
+import { mkdtempSync,readFileSync,rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { parseConfig,TokenAuth } from "../src/config.ts";
+import { defaultAdministration,parseConfig,TokenAuth } from "../src/config.ts";
 import { Runtime } from "../src/runtime.ts";
 import { serveHttp } from "../src/mcp/http.ts";
+import { HistoryStore } from "../src/core/history.ts";
 
-test("SQLite resumes durable writes after a temporary writer lock",{timeout:10000},async()=>{
-  const dir=mkdtempSync(join(tmpdir(),"betterway-lock-")),file=join(dir,"history.sqlite");
-  const cfg=parseConfig({
-    servers:{alpha:{transport:"stdio",command:process.execPath,args:["src/fixtures/upstream.ts","alpha"]}},
-    tools:[{id:"alpha:echo",groups:["read"],effect:"read"}],
-    profiles:{reader:{groups:["read"]}},
-    administration:{historyFile:file,maxEvents:3,maxIncidents:2,retentionMs:60000},
-  });
-  const runtime=new Runtime(cfg);
-  const lock=new DatabaseSync(file);
+test("replay skips committed rows and expired events, retaining only the newest pending entries",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-replay-")),file=join(dir,"history.sqlite");
+  const options={...defaultAdministration,maxEvents:3,retentionMs:60000};
+  const store=new HistoryStore(file,options);
+  const db=new DatabaseSync(file);
+  const journal=new DatabaseSync(file+".pending.sqlite");
+  const event=(durationMs:number,timestamp=Date.now())=>({timestamp,durationMs,surface:"native" as const,status:200});
   try{
-    runtime.httpMetrics.record("discovery",200,1);
-    lock.exec("BEGIN IMMEDIATE");
-    runtime.httpMetrics.record("discovery",200,2);
-    assert.equal(runtime.adminOverview().history,"degraded");
-    assert.equal(runtime.httpMetrics.summary().find(row=>row.surface==="discovery")?.requests,2);
-    lock.exec("ROLLBACK");
-    runtime.httpMetrics.record("discovery",200,3);
-  }finally{lock.close();await runtime.close();}
-  const restarted=new Runtime(cfg);
-  try{
-    assert.equal(restarted.adminOverview().history,"sqlite");
-    assert.equal(restarted.httpMetrics.summary().find(row=>row.surface==="discovery")?.requests,2);
-  }finally{await restarted.close();unlinkSync(file);rmdirSync(dir);}
+    store.append("http",event(1));
+    const seq=db.prepare("SELECT seq FROM betterway_history_checkpoint").get()!.seq!;
+    // Reproduce a crash between the main commit and deletion from the journal.
+    journal.prepare("INSERT INTO pending VALUES (?,?,?,?)").run(seq,"http",Date.now(),JSON.stringify(event(1)));
+    db.exec("BEGIN IMMEDIATE");
+    const locked=new HistoryStore(file,options);
+    try{
+      assert.equal(locked.load("http",()=>{}).length,1);
+      store.append("http",event(2,Date.now()-120000));
+      store.append("http",event(3));
+    }finally{locked.close();}
+    db.exec("ROLLBACK");
+    store.prune();
+    assert.deepEqual(store.load("http",()=>{}).map(row=>row.durationMs),[1,3]);
+    db.exec("BEGIN IMMEDIATE");
+    for(let i=4;i<=9;i++)store.append("http",event(i));
+    assert.equal(journal.prepare("SELECT COUNT(*) AS n FROM pending").get()?.n,3);
+    db.exec("ROLLBACK");
+    store.prune();
+    assert.deepEqual(store.load("http",()=>{}).map(row=>row.durationMs),[7,8,9]);
+    assert.equal(journal.prepare("SELECT COUNT(*) AS n FROM pending").get()?.n,0);
+  }finally{store.close();journal.close();db.close();rmSync(dir,{recursive:true});}
 });
+
+for(const mode of ["IMMEDIATE","EXCLUSIVE"]){
+  test("SQLite recovers a terminated writer under "+mode+" lock",{timeout:15000},async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"betterway-lock-")),file=join(dir,"history.sqlite");
+    const cfg=parseConfig({
+      servers:{alpha:{transport:"stdio",command:process.execPath,args:["src/fixtures/upstream.ts","alpha"]}},
+      tools:[{id:"alpha:echo",groups:["read"],effect:"read"}],
+      profiles:{reader:{groups:["read"]}},
+      administration:{historyFile:file,maxEvents:3,maxIncidents:2,retentionMs:60000},
+    });
+    const runtime=new Runtime(cfg);
+    runtime.httpMetrics.record("discovery",200,1);
+    await runtime.close();
+    const lock=new DatabaseSync(file);
+    try{
+      lock.exec("BEGIN "+mode);
+      const child=spawnSync(process.execPath,["--input-type=module","-e",`
+        import {Runtime} from "./src/runtime.ts";
+        const runtime=new Runtime(JSON.parse(process.argv[1]));
+        runtime.httpMetrics.record("discovery",200,2);
+        runtime.audit.record({profile:"reader",toolId:"alpha:echo",durationMs:3,outcome:"ok",args:"private_payload"});
+        runtime.incidents.offline("alpha","refresh_failed");
+        runtime.incidents.ready("alpha");
+        process.exit(runtime.adminOverview().history==="degraded"?0:1);
+      `,JSON.stringify(cfg)],{timeout:8000,encoding:"utf8"});
+      assert.equal(child.status,0,child.stderr);
+      assert.doesNotMatch(readFileSync(file+".pending.sqlite").toString("latin1"),/private_payload/);
+      const restarted=new Runtime(cfg);
+      try{
+        assert.equal(restarted.adminOverview().history,"degraded");
+        assert.equal(restarted.httpMetrics.summary().find(row=>row.surface==="discovery")?.requests,mode==="EXCLUSIVE"?1:2);
+        assert.equal(restarted.audit.list().length,1);
+        assert.equal(restarted.incidents.list().length,1);
+        lock.exec("ROLLBACK");
+        for(let i=0;i<50&&restarted.adminOverview().history==="degraded";i++)await delay(100);
+        assert.equal(restarted.adminOverview().history,"sqlite");
+        assert.equal(restarted.httpMetrics.summary().find(row=>row.surface==="discovery")?.requests,2);
+        restarted.httpMetrics.record("discovery",200,3);
+      }finally{await restarted.close();}
+      for(let i=0;i<2;i++){
+        const restored=new Runtime(cfg);
+        try{
+          assert.equal(restored.httpMetrics.summary().find(row=>row.surface==="discovery")?.requests,3);
+          assert.equal(restored.audit.list().length,1);
+          assert.equal(restored.incidents.list().length,1);
+        }finally{await restored.close();}
+      }
+    }finally{lock.close();rmSync(dir,{recursive:true});}
+  });
+}
 
 test("SQLite history survives restart, enforces caps and stays operator-only",{timeout:20000},async()=>{
   const dir=mkdtempSync(join(tmpdir(),"betterway-history-")),file=join(dir,"history.sqlite");
@@ -85,5 +144,5 @@ test("SQLite history survives restart, enforces caps and stays operator-only",{t
     assert.equal(expired.adminOverview().metrics.events,0);
     assert.equal(expired.incidents.list().length,0);
     assert.ok(expired.httpMetrics.summary().every(row=>row.requests===0));
-  }finally{await expired.close();unlinkSync(file);rmdirSync(dir);}
+  }finally{await expired.close();rmSync(dir,{recursive:true});}
 });

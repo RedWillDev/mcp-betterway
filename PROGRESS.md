@@ -19,3 +19,4 @@
 - Release 1.4.0 : droits sur les ressources et prompts, scrape Prometheus authentifié et traces OTLP. Tests locaux stdio/HTTP et collecteur. Publication conditionnée à la CI.
 - Release 1.5.0 : OAuth fournisseurs avec PKCE et client credentials, renouvellement, historique SQLite borné et navigation. Publication conditionnée à la CI.
 - Release 1.5.1 — durcissement Code Mode et OAuth, reprise MCP et SQLite. Publication après CI.
+- Release 1.5.2 — journal SQLite borné, reprise après arrêt sous verrou et rejeu sans doublon. Publication après CI.

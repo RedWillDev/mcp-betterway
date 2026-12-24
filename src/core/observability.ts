@@ -28,7 +28,7 @@ export class IncidentLog {
     history?:HistoryStore,
   ) {
     this.#history=history;
-    if(history)this.#resolved=history.load("incidents");
+    if(history)this.#resolved=history.load("incidents",rows=>{this.#resolved=rows;});
     this.#max = max;
     this.#retention = retention;
     this.#clock = clock;
@@ -152,7 +152,7 @@ export class HttpMetrics {
     history?:HistoryStore,
   ) {
     this.#history=history;
-    if(history)this.#events=history.load("http");
+    if(history)this.#events=history.load("http",rows=>{this.#events=rows;});
     this.#max = max;
     this.#retention = retention;
     this.#clock = clock;

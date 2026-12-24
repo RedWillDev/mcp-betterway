@@ -22,7 +22,7 @@ export class AuditLog {
     if(!Number.isInteger(limit)||limit<1||limit>10_000||!Number.isInteger(retentionMs)||retentionMs<1)throw new Error("Invalid audit limit");
     this.#limit=limit;this.#retentionMs=retentionMs;this.#clock=clock;
     this.#history=history;
-    if(history)this.#events=history.load("audit");
+    if(history)this.#events=history.load("audit",rows=>{this.#events=rows;});
   }
   record:AuditSink=(event)=>{
     this.#events.push({timestamp:this.#clock(),profile:event.profile,toolId:event.toolId,outcome:event.outcome,durationMs:event.durationMs,...(event.dispatched===undefined?{}:{dispatched:event.dispatched}),...(event.estimatedCostMicrosUsd===undefined?{}:{estimatedCostMicrosUsd:event.estimatedCostMicrosUsd})});
