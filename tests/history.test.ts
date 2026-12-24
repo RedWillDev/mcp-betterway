@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
@@ -70,6 +72,126 @@ test("journal recovery keeps bounded events and skips a batch already transferre
       assert.deepEqual(restarted.load("http",()=>{}).map(row=>row.durationMs),[3,4,5]);
       assert.equal(existsSync(recovery),false);
     }finally{restarted.close();}
+  }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
+});
+
+test("SQLite page exhaustion and ENOSPC preserve a bounded batch until idle retry",{timeout:12000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-full-")),file=join(dir,"history.sqlite");
+  const recovery=file+".pending.recovery";
+  const options={...defaultAdministration,maxEvents:40};
+  const connections:DatabaseSync[]=[];
+  const exec=DatabaseSync.prototype.exec;
+  const capture=t.mock.method(DatabaseSync.prototype,"exec",function(this:DatabaseSync,sql:string){
+    if(this.location()===file+".pending.sqlite")connections.push(this);
+    return exec.call(this,sql);
+  });
+  const store=new HistoryStore(file,options);
+  capture.mock.restore();
+  const journal=connections[0];
+  const lock=new DatabaseSync(file);
+  try{
+    lock.exec("BEGIN IMMEDIATE");
+    const pages=journal.prepare("PRAGMA page_count").get()!.page_count;
+    journal.exec("PRAGMA max_page_count="+pages);
+    const event=(durationMs:number)=>({timestamp:Date.now(),durationMs,profile:"reader",outcome:"ok",toolId:"alpha:"+"a".repeat(128)});
+    for(let i=0;i<80;i++)store.append("audit",event(i));
+    const saved=readFileSync(recovery);
+    const write=fs.writeFileSync;
+    const full=t.mock.method(fs,"writeFileSync",(fd:number)=>{
+      write(fd,"partial");
+      throw Object.assign(new Error("No space left"),{code:"ENOSPC"});
+    });
+    syncBuiltinESMExports();
+    try{
+      for(let i=80;i<95;i++)store.append("audit",event(i));
+      assert.equal(full.mock.callCount(),15);
+      assert.deepEqual(readFileSync(recovery),saved);
+      assert.equal(store.degraded,true);
+      assert.deepEqual(store.load("audit",()=>{}).map(e=>e.durationMs),Array.from({length:40},(_,i)=>55+i));
+    }finally{full.mock.restore();syncBuiltinESMExports();}
+    // The disk becomes writable while both databases are still unable to accept the batch.
+    for(let i=0;i<50&&readFileSync(recovery).equals(saved);i++)await delay(100);
+    const recovered=JSON.parse(readFileSync(recovery,"utf8"));
+    assert.deepEqual(recovered.rows.map((row:{payload:string})=>JSON.parse(row.payload).durationMs),Array.from({length:40},(_,i)=>55+i));
+    journal.exec("PRAGMA max_page_count=1000");
+    lock.exec("ROLLBACK");
+    for(let i=0;i<50&&store.degraded;i++)await delay(100);
+    assert.equal(store.degraded,false);
+    assert.equal(existsSync(recovery),false);
+    const restarted=new HistoryStore(file,options);
+    try{
+      assert.deepEqual(restarted.load("audit",()=>{}).map(e=>e.durationMs),Array.from({length:40},(_,i)=>55+i));
+    }finally{restarted.close();}
+  }finally{lock.close();store.close();rmSync(dir,{recursive:true});}
+});
+
+test("failed replacement is retried on shutdown and recovered after restart",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-write-")),file=join(dir,"history.sqlite");
+  const store=new HistoryStore(file,defaultAdministration);
+  const journal=new DatabaseSync(file+".pending.sqlite");
+  try{
+    journal.exec("BEGIN IMMEDIATE");
+    const rename=t.mock.method(fs,"renameSync",()=>{throw Object.assign(new Error("Write failed"),{code:"EIO"});});
+    syncBuiltinESMExports();
+    try{
+      store.append("http",{timestamp:Date.now(),durationMs:1,surface:"native",status:200});
+      assert.equal(rename.mock.callCount(),1);
+      assert.equal(existsSync(file+".pending.recovery"),false);
+    }finally{rename.mock.restore();syncBuiltinESMExports();}
+    store.close();
+    assert.equal(existsSync(file+".pending.recovery"),true);
+    journal.exec("ROLLBACK");
+    const restarted=new HistoryStore(file,defaultAdministration);
+    try{
+      assert.equal(restarted.degraded,false);
+      assert.deepEqual(restarted.load("http",()=>{}).map(e=>e.durationMs),[1]);
+    }finally{restarted.close();}
+  }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
+});
+
+test("an abrupt exit during ENOSPC leaves the last durable snapshot intact",{timeout:10000},()=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-crash-")),file=join(dir,"history.sqlite");
+  const journal=new DatabaseSync(file+".pending.sqlite");
+  try{
+    journal.exec("BEGIN IMMEDIATE");
+    const child=spawnSync(process.execPath,["--input-type=module","-e",`
+      import fs from "node:fs";
+      import {syncBuiltinESMExports} from "node:module";
+      import {HistoryStore} from "./src/core/history.ts";
+      import {defaultAdministration} from "./src/config.ts";
+      const store=new HistoryStore(process.argv[1],defaultAdministration);
+      const event=durationMs=>({timestamp:Date.now(),durationMs,surface:"native",status:200});
+      store.append("http",event(1));
+      const write=fs.writeFileSync;
+      fs.writeFileSync=fd=>{write(fd,"partial");throw Object.assign(new Error("No space left"),{code:"ENOSPC"});};
+      syncBuiltinESMExports();
+      store.append("http",event(2));
+      process.exit(store.load("http",()=>{}).length===2?0:1);
+    `,file],{encoding:"utf8",timeout:8000});
+    assert.equal(child.status,0,child.stderr);
+    journal.exec("ROLLBACK");
+    const restarted=new HistoryStore(file,defaultAdministration);
+    try{
+      assert.deepEqual(restarted.load("http",()=>{}).map(e=>e.durationMs),[1]);
+      assert.equal(restarted.degraded,false);
+    }finally{restarted.close();}
+  }finally{journal.close();rmSync(dir,{recursive:true});}
+});
+
+test("the journal can drain memory directly when the recovery file is unavailable",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-redirect-")),file=join(dir,"history.sqlite");
+  const store=new HistoryStore(file,defaultAdministration);
+  const journal=new DatabaseSync(file+".pending.sqlite");
+  try{
+    journal.exec("BEGIN IMMEDIATE");
+    fs.mkdirSync(file+".pending.recovery");
+    store.append("http",{timestamp:Date.now(),durationMs:1,surface:"native",status:200});
+    assert.equal(store.degraded,true);
+    journal.exec("ROLLBACK");
+    store.prune();
+    assert.equal(store.degraded,false);
+    assert.equal(fs.statSync(file+".pending.recovery").isDirectory(),true);
+    assert.equal(store.load("http",()=>{}).length,1);
   }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
 });
 

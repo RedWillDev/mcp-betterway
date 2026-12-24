@@ -1,4 +1,4 @@
-# OAuth fournisseurs et historique SQLite — v1.5.3
+# OAuth fournisseurs et historique SQLite — v1.5.4
 
 ## Connexion à un serveur MCP
 
@@ -71,6 +71,8 @@ Depuis la v1.5.3, si le journal refuse une écriture, Betterway crée un fichier
 
 Sous verrou, le dashboard indique un état dégradé. Un verrou exclusif peut masquer temporairement les données de la base concernée. Betterway réessaie à chaque écriture et chaque seconde en période d’inactivité. Après déverrouillage, il transfère les événements au journal puis à la base principale. Chaque transaction enregistre son point de reprise avant le nettoyage, pour éviter les doublons après un arrêt brutal.
 
-La reprise exige un dossier accessible en écriture. Si le disque est plein ou si le fichier de secours ne peut pas être enregistré, les événements concernés restent en mémoire et peuvent être perdus au redémarrage.
+Depuis la v1.5.4, si le disque est plein ou si l’écriture du fichier de secours échoue, Betterway conserve les événements en mémoire dans les limites habituelles. Il réessaie à chaque écriture, toutes les secondes sans activité et une dernière fois à l’arrêt si la file contient des changements non enregistrés. Le journal peut reprendre directement les événements dès qu’il redevient accessible. Le dashboard revient à l’état normal après récupération.
+
+Le dernier fichier de secours valide reste disponible après une écriture partielle. Si le processus s’arrête avant que le stockage redevienne accessible, les événements encore uniquement en mémoire sont perdus. Les tests simulent `ENOSPC` sur une écriture partielle et utilisent une limite de pages SQLite pour provoquer la saturation du journal sans remplir le disque.
 
 Les tests locaux utilisent un émetteur OAuth et un serveur MCP de test, une vraie base SQLite et le dashboard Chromium. Ils couvrent les refus, le renouvellement, le chiffrement, la reprise, la rétention et l'accès opérateur. [Autorisation MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) · [OAuth pour applications natives](https://www.rfc-editor.org/rfc/rfc8252.html) · [SQLite dans Node.js](https://nodejs.org/api/sqlite.html)

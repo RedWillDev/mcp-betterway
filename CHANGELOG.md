@@ -1,4 +1,10 @@
-# MCP Betterway — v1.5.3
+# MCP Betterway — v1.5.4
+
+- Si l’écriture du fichier de secours échoue, Betterway garde les événements expurgés en mémoire dans les limites existantes. Il réessaie sans attendre de nouvel appel et tente une dernière écriture à l’arrêt.
+- Dès que le journal accepte les écritures, Betterway peut y transférer directement les événements en attente. Le dashboard retrouve son état normal après la reprise.
+- Une écriture partielle préserve le dernier fichier valide. En cas d’arrêt brutal sans stockage accessible, les événements encore en mémoire peuvent être perdus.
+
+## v1.5.3
 
 - Si le journal SQLite est verrouillé, Betterway conserve les événements expurgés dans `<historyFile>.pending.recovery`. Ce fichier respecte la rétention et les plafonds existants.
 - La reprise automatique transfère les événements au journal puis à la base principale. Un point de reprise dans chaque transaction évite les doublons après un arrêt brutal.
