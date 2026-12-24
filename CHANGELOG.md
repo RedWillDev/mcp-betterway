@@ -1,4 +1,10 @@
-# MCP Betterway — v1.5.0
+# MCP Betterway — v1.5.1
+
+- Code Mode expérimental. Le broker attend une sortie propre du conteneur et refuse les données supplémentaires après le résultat.
+- OAuth. Une réponse 401 invalide aussi le jeton interactif en base. Une session ancienne ne peut plus écraser des identifiants renouvelés. Le retour PKCE vérifie l’émetteur fourni.
+- Reprise. Tests de reconnexion MCP, de verrouillage SQLite et de renouvellement après redémarrage.
+
+## v1.5.0
 
 - OAuth amont avec client credentials ou code d'autorisation PKCE, renouvellement et coffre SQLite chiffré pour les jetons interactifs.
 - Historique SQLite optionnel, restauration des observations et incidents résolus, navigation par pages dans le dashboard.

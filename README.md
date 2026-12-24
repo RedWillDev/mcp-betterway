@@ -2,7 +2,7 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **Version 1.5.0 — gateway local stable.** Outils, ressources et prompts MCP par profil, OAuth fournisseurs, stdio et Streamable HTTP, découverte, approbations, recherche universelle, dashboard avec historique SQLite, Prometheus et OpenTelemetry. Accélérateur Rust/Wasm optionnel. Code Mode serveur expérimental et opt-in.
+> **Version 1.5.1 — gateway local stable.** Outils, ressources et prompts MCP par profil, OAuth fournisseurs, stdio et Streamable HTTP, découverte, approbations, recherche universelle, dashboard avec historique SQLite, Prometheus et OpenTelemetry. Accélérateur Rust/Wasm optionnel. Code Mode serveur expérimental et opt-in.
 
 ## Installer et tester
 
@@ -32,7 +32,7 @@ npm run benchmark:catalog
 npm run test:load:high
 ```
 
-Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. La v1.5.0 utilise l'ABI 3. Voir les [mesures catalogue et schémas](docs/catalog-rust.md) et la [documentation Rust](docs/rust.md) pour la vérification d'intégrité.
+Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. La v1.5.1 utilise l'ABI 3. Voir les [mesures catalogue et schémas](docs/catalog-rust.md) et la [documentation Rust](docs/rust.md) pour la vérification d'intégrité.
 
 ## Utiliser le gateway
 

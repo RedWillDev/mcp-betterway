@@ -79,6 +79,13 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 **Avancement :** dashboard local authentifié, historique expurgé et métriques HTTP/outil/profil, coûts estimés réglables, recommandations manuelles, expiration des identifiants et incidents upstream avec récupération. Tests Chromium et charge reproductible de 1 000 appels sur 1 000 outils, optimisations mesurées de FTS et de résolution des alias. Voir [guide opérateur](administration.md).
 
+## v1.5.1 — Sécurité et stabilité
+
+- [x] Code Mode local expérimental, résultat unique et sortie propre du conteneur.
+- [x] OAuth, contrôle de l’émetteur au retour PKCE et persistance de l’invalidation après HTTP 401.
+- [x] Reprise des appels MCP après panne HTTP et des écritures SQLite après libération du verrou.
+- Publication après validation de la CI sur la branche, la demande de fusion, main et le tag. Périmètre fonctionnel identique à la v1.5.0.
+
 ## Surfaces de livraison proposées
 
 - Release v1.5.0 : OAuth amont et historique SQLite avec rétention. Voir [guide opérateur](oauth-history.md).

@@ -17,6 +17,7 @@ class Vault {
   #binding: Buffer;
   #file: string;
   #server: string;
+  #previous?:Buffer;
   constructor(file:string,server:string,resource:string,config:Extract<OAuthConfig,{flow:"authorization_code"}>){
     const value=secret(config.keyEnv);
     if(!/^[a-f0-9]{64}$/i.test(value)||file===":memory:")throw invalid();
@@ -40,7 +41,9 @@ class Vault {
     const cipher=createDecipheriv("aes-256-gcm",this.#key,data.subarray(0,12));
     cipher.setAAD(this.#binding);
     cipher.setAuthTag(data.subarray(12,28));
-    return JSON.parse(Buffer.concat([cipher.update(data.subarray(28)),cipher.final()]).toString("utf8")) as Credentials;
+    const credentials=JSON.parse(Buffer.concat([cipher.update(data.subarray(28)),cipher.final()]).toString("utf8")) as Credentials;
+    this.#previous=data;
+    return credentials;
   }
   save(credentials:Credentials){
     const nonce=randomBytes(12);
@@ -48,7 +51,12 @@ class Vault {
     cipher.setAAD(this.#binding);
     const encrypted=Buffer.concat([cipher.update(JSON.stringify(credentials)),cipher.final()]);
     const value=Buffer.concat([nonce,cipher.getAuthTag(),encrypted]);
-    this.#database(db=>db.prepare("INSERT INTO betterway_oauth VALUES (?,?) ON CONFLICT(server) DO UPDATE SET encrypted=excluded.encrypted").run(this.#server,value));
+    // A session opened before a new login must never overwrite its credentials.
+    const changed=this.#database(db=>this.#previous
+      ?db.prepare("UPDATE betterway_oauth SET encrypted=? WHERE server=? AND encrypted=?").run(value,this.#server,this.#previous)
+      :db.prepare("INSERT INTO betterway_oauth VALUES (?,?) ON CONFLICT(server) DO UPDATE SET encrypted=excluded.encrypted").run(this.#server,value));
+    if(changed.changes!==1)throw invalid();
+    this.#previous=value;
   }
 }
 
@@ -64,6 +72,7 @@ export class OAuthSession implements OAuthClientProvider {
   readonly #resource:string;
   readonly #issuer:URL;
   readonly #vault?:Vault;
+  readonly #login:boolean;
   #credentials?:Credentials;
   #discovery?:OAuthDiscoveryState;
   #verifier?:string;
@@ -73,6 +82,7 @@ export class OAuthSession implements OAuthClientProvider {
 
   constructor(server:string, resource:string, oauth:OAuthConfig, file:string, login=false){
     this.#oauth=oauth;
+    this.#login=login;
     this.#resource=resource;
     this.#issuer=new URL(oauth.issuer);
     if(oauth.flow==="authorization_code"){
@@ -99,7 +109,7 @@ export class OAuthSession implements OAuthClientProvider {
   codeVerifier(){if(!this.#verifier)throw invalid();return this.#verifier;}
   saveCodeVerifier(verifier:string){this.#verifier=verifier;}
   redirectToAuthorization(url:URL){
-    if(!sameOrigin(url,this.#issuer.origin)||url.searchParams.get("state")!==this.#state)throw invalid();
+    if(!this.#login||!sameOrigin(url,this.#issuer.origin)||url.searchParams.get("state")!==this.#state)throw invalid();
     this.#redirect=url;
   }
   discoveryState(){return this.#discovery;}
@@ -123,7 +133,8 @@ export class OAuthSession implements OAuthClientProvider {
     const refresh=tokens.refresh_token??this.#credentials?.tokens.refresh_token;
     const credentials:Credentials={tokens:{access_token:tokens.access_token,token_type:"Bearer",issuer:this.#oauth.issuer,
       ...(refresh?{refresh_token:refresh}:{})},expires:Date.now()+Math.min(ttl,86400)*1000};
-    this.#vault?.save(credentials);
+    try{this.#vault?.save(credentials);}
+    catch{this.#credentials=undefined;throw invalid();}
     this.#credentials=credentials;
   }
   async #authorize(code?:string,iss?:string){
@@ -145,11 +156,13 @@ export class OAuthSession implements OAuthClientProvider {
     });
   }
   async startLogin(){
-    if(!this.redirectUrl||await this.#authorize()!=="REDIRECT"||!this.#redirect)throw invalid();
+    if(!this.#login||!this.redirectUrl||await this.#authorize()!=="REDIRECT"||!this.#redirect)throw invalid();
     return this.#redirect;
   }
   async finishLogin(code:string,iss?:string){
-    if(!this.#redirect||!code||code.length>4096)throw invalid();
+    const metadata=this.#discovery?.authorizationServerMetadata;
+    if(!this.#redirect||!code||code.length>4096||!metadata||
+      ((metadata.authorization_response_iss_parameter_supported||iss!==undefined)&&iss!==metadata.issuer))throw invalid();
     this.#redirect=undefined;
     try{if(await this.#authorize(code,iss)!=="AUTHORIZED")throw invalid();}
     finally{this.#verifier=undefined;}
@@ -167,6 +180,8 @@ export class OAuthSession implements OAuthClientProvider {
     if(this.#credentials&&header==="Bearer "+this.#credentials.tokens.access_token){
       this.#credentials.expires=0;
       this.#discovery=undefined;
+      try{this.#vault?.save(this.#credentials);}
+      catch{this.#credentials=undefined;throw invalid();}
     }
   }
 }

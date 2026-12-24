@@ -34,6 +34,7 @@ test("OAuth provider login, PKCE, refresh, SQLite encryption and real MCP reques
     const json=(data:unknown)=>res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(data));
     if(req.url?.startsWith("/.well-known/oauth-protected-resource"))return json({resource:issuer+"/mcp",authorization_servers:[issuer]});
     if(req.url==="/.well-known/oauth-authorization-server")return json({issuer,authorization_endpoint:issuer+"/authorize",
+      authorization_response_iss_parameter_supported:true,
       token_endpoint:foreign?"https://elsewhere.invalid/token":issuer+"/token",response_types_supported:["code"],
       code_challenge_methods_supported:["S256"],token_endpoint_auth_methods_supported:["none","client_secret_basic"],
       grant_types_supported:["authorization_code","client_credentials","refresh_token"]});
@@ -103,8 +104,10 @@ test("OAuth provider login, PKCE, refresh, SQLite encryption and real MCP reques
     assert.equal(url.searchParams.get("code_challenge_method"),"S256");
     const callback=url.searchParams.get("redirect_uri")!;
     assert.equal((await fetch(callback+"?state=wrong&code=valid_code")).status,400);
+    const state=url.searchParams.get("state")!;
+    assert.equal((await fetch(callback+"?state="+state+"&code=valid_code&code=duplicate")).status,400);
     assert.equal(tokenCalls,2);
-    assert.equal((await fetch(callback+"?state="+url.searchParams.get("state")+"&code=valid_code")).status,200);
+    assert.equal((await fetch(callback+"?state="+state+"&code=valid_code&iss="+encodeURIComponent(issuer))).status,200);
     await pending;
     assert.doesNotMatch(readFileSync(file).toString("latin1"),/refresh_secret|test_access_|valid_code|machine_test_secret/);
     const session=new OAuthSession("docs",issuer+"/mcp",oauth,file);
@@ -114,6 +117,24 @@ test("OAuth provider login, PKCE, refresh, SQLite encryption and real MCP reques
     assert.equal(refreshes,1);
     assert.ok(requests>0);
     assert.throws(()=>new OAuthSession("docs",issuer+"/mcp",{...oauth,clientId:"other"},file));
+    const stale=new OAuthSession("docs",issuer+"/mcp",oauth,file);
+    const rejectedHeader="Bearer "+await session.token();
+    session.invalidate(rejectedHeader);
+    const restarted=new OAuthSession("docs",issuer+"/mcp",oauth,file);
+    const renewed=await restarted.token();
+    assert.equal(refreshes,2);
+    assert.notEqual("Bearer "+renewed,rejectedHeader);
+    restarted.invalidate(rejectedHeader);
+    assert.equal(await restarted.token(),renewed);
+    assert.equal(refreshes,2);
+    assert.throws(()=>stale.invalidate(rejectedHeader),/OAuth authorization unavailable/);
+    assert.equal(await new OAuthSession("docs",issuer+"/mcp",oauth,file).token(),renewed);
+    const interactive=new OAuthSession("docs",issuer+"/mcp",oauth,file,true);
+    await interactive.startLogin();
+    const beforeMismatch=tokenCalls;
+    await assert.rejects(interactive.finishLogin("valid_code"));
+    await assert.rejects(interactive.finishLogin("valid_code","https://other.invalid"));
+    assert.equal(tokenCalls,beforeMismatch);
   }finally{
     await handler.close();
     http.closeAllConnections();

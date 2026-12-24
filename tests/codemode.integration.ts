@@ -4,6 +4,8 @@ import { readFileSync, mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -138,7 +140,36 @@ test("container restrictions are effective, cancellation cleans jobs and admissi
     abort.abort();await rejection;
     assert.ok(!jobContainers().includes(active));
     assert.equal(await code.execute({code:"return 3"}),3);
+    assert.equal(await code.execute({code:"return null"}),null);
+    assert.equal(await code.execute({code:"return false"}),false);
   }finally{abort.abort();await rejection;await runtime.close();}
+});
+
+test("the broker rejects incomplete, duplicate and unsuccessful terminal responses",{timeout:45000},async t=>{
+  const runtime=new Runtime(config());
+  await runtime.start();
+  const frame=JSON.stringify({type:"result",value:42})+"\n";
+  const cases=[[frame,1],[frame+frame,0],[frame+"partial",0],[frame.trimEnd(),0]] as const;
+  const spawn=childProcess.spawn;
+  let index=0;
+  // Keep Docker creation and cleanup real, but substitute the attached runner's output.
+  t.mock.method(childProcess,"spawn",(command:string,args:string[])=>{
+    assert.equal(command,"docker");
+    assert.equal(args[0],"start");
+    const [output,status]=cases[index++];
+    return spawn(process.execPath,["-e","process.stdout.write(process.argv[1]);process.exitCode=Number(process.argv[2])",output,String(status)]);
+  });
+  syncBuiltinESMExports();
+  try{
+    for(const _case of cases){
+      await assert.rejects(runtime.codeMode("developer")!.execute({code:"return 42"}),{code:"SCRIPT_ERROR"});
+    }
+    assert.equal(index,cases.length);
+  }finally{
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await runtime.close();
+  }
 });
 
 test("Code Mode universal search uses the same provider grants and quota as direct calls",{timeout:45_000},async()=>{

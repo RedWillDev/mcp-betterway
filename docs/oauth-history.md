@@ -1,4 +1,4 @@
-# OAuth fournisseurs et historique SQLite — v1.5.0
+# OAuth fournisseurs et historique SQLite — v1.5.1
 
 ## Connexion à un serveur MCP
 
@@ -55,6 +55,8 @@ Ouvrir l'adresse locale à usage unique affichée dans le terminal. La fenêtre 
 
 Le SDK MCP effectue la découverte, la requête d'autorisation et l'échange de jetons. Betterway impose l'émetteur configuré, la même origine pour ses endpoints, HTTPS ou HTTP loopback, le contrôle du paramètre `state` et le refus des redirections réseau. Le jeton est réservé à l'URL du serveur. Le renouvellement est partagé entre demandes concurrentes. Une réponse HTTP 401 invalide le jeton pour la prochaine demande sans rejouer l'appel qui a échoué.
 
+Depuis la v1.5.1, le retour PKCE refuse les paramètres dupliqués et vérifie `iss` lorsqu’il est fourni et l’exige si le fournisseur annonce sa prise en charge. Le coffre conserve l’expiration forcée après un 401. Une réponse tardive pour un ancien jeton laisse le nouveau jeton valide. Une session obsolète doit être redémarrée si une autre connexion a remplacé ses identifiants. [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html) · [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html)
+
 Les jetons interactifs sont chiffrés en AES-256-GCM dans `betterway_oauth` de la base `database`. Le serveur, l'URL, l'émetteur, l'identifiant client et le scope sont liés au chiffrement. Le vérificateur PKCE et le code restent en mémoire. La clé ou la configuration modifiée impose une nouvelle connexion. L'enregistrement dynamique et l'authentification individuelle des utilisateurs du gateway restent hors périmètre.
 
 ## Historique du dashboard
@@ -62,5 +64,7 @@ Les jetons interactifs sont chiffrés en AES-256-GCM dans `betterway_oauth` de l
 Activer `administration.historyFile` avec un chemin de fichier SQLite. Les chemins relatifs sont résolus depuis le fichier de configuration. Le dossier parent doit exister. Choisir un emplacement privé accessible au compte qui lance le gateway. En l'absence de ce réglage, l'historique reste en mémoire.
 
 L'audit expurgé, les observations HTTP et les incidents résolus sont restaurés au démarrage. Les approbations, quotas et incidents actifs vivent en mémoire. Les limites `retentionMs`, `maxEvents` et `maxIncidents` s'appliquent aux données conservées. Les événements expirés sont purgés au démarrage et périodiquement. L'onglet Activité affiche le mode de stockage et permet de parcourir les événements par pages de 50. Une erreur d'écriture est signalée dans le dashboard. La base d'historique contient les noms de profils et outils autorisés, les états, durées et coûts estimés. Les arguments, résultats, jetons et identifiants refusés sont exclus.
+
+Après un verrou temporaire, les écritures suivantes reprennent. Les événements dont l’écriture a échoué restent en mémoire jusqu’au redémarrage. L’état dégradé signale cette perte de persistance pendant la session.
 
 Les tests locaux utilisent un émetteur OAuth et un serveur MCP de test, une vraie base SQLite et le dashboard Chromium. Ils couvrent les refus, le renouvellement, le chiffrement, la reprise, la rétention et l'accès opérateur. [Autorisation MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) · [OAuth pour applications natives](https://www.rfc-editor.org/rfc/rfc8252.html) · [SQLite dans Node.js](https://nodejs.org/api/sqlite.html)

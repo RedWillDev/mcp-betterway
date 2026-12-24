@@ -72,6 +72,8 @@ Les erreurs broker sont des exceptions avec `code` et, pour une confirmation op�
 
 Les appels amont gardent les limites du gateway. Une recherche universelle avec fallback peut déclencher au plus deux appels amont dans une demande broker. Une annulation arrête le job et est propagée aux appels en attente. Un effet externe déjà commis ne peut pas être annulé par le broker. Les appels et jobs sont audités sans source, arguments, résultats ni messages détaillés.
 
+Le broker valide un seul résultat, puis attend la fin du flux et un code de sortie nul. Une sortie incomplète, des données supplémentaires ou une fin anormale invalident le résultat. Le délai du job couvre cette attente.
+
 Le runner ne reçoit aucun secret, montage ou accès réseau. Son moteur JavaScript n'expose aucun module natif, environnement ou système de fichiers. Le broker vérifie chacune de ses requêtes et n'exécute jamais le code sur le host. Docker est une frontière supplémentaire, avec image figée, utilisateur non privilégié et protections détaillées dans [sandbox.md](sandbox.md). Cette implémentation est un prototype local, avec revue indépendante et étude d'une isolation renforcée avant un déploiement public ou multi-tenant à confiance faible.
 
 ## Tests et benchmark reproductibles
