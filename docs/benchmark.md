@@ -73,3 +73,7 @@ Décisions à prendre après mesure : seuil de déclenchement du Code Mode, nomb
 ## Transport et routage (v1.2.0)
 
 `npm run benchmark:transport` compare les quotas et le contrôle/décodage de réponses avec les deux moteurs et le chemin de référence historique. `npm run test:load:high` envoie 8 000 appels depuis 32 clients HTTP à deux upstreams MCP réels de test (stdio et Streamable HTTP), avec réponses de grande taille. Voir [résultats et limites](transport-rust.md).
+
+## Catalogues et schémas (v1.3.0)
+
+`npm run benchmark:catalog` mesure les lectures à chaud et à froid, les rafraîchissements identiques sur 1 000 et 10 000 outils, et la validation de schémas. Voir [résultats et limites](catalog-rust.md).

@@ -112,7 +112,7 @@ Instrumenter latence, volumes, erreurs, cache, taille de schéma, coût de conte
 - Adapters de fournisseurs et profils déclaratifs.
 - Vitest ou runner de tests natif ; Docker durci pour prototype du runtime serveur, avec isolation de production évaluée séparément.
 - Interface d'administration statique HTML/CSS/JavaScript desservie par le serveur HTTP local. Les API restent protégées par le jeton opérateur et le navigateur est testé avec Playwright/Chromium. Voir [administration](administration.md).
-- Accélérateur Rust/Wasm optionnel, sans dépendance externe ni import du host, pour les percentiles, l'admission des appels par quota glissant et le contrôle borné des réponses MCP sérialisées. Chaque profil dispose de son état de quota indépendant. L'intégration et les comparaisons sont documentées dans [accélération progressive](rust.md) et [transport et routage](transport-rust.md).
+- Accélérateur Rust/Wasm optionnel, sans dépendance externe ni import du host, pour les percentiles, les quotas, le contrôle des réponses MCP, le classement des grands catalogues et le budget des références de schémas. Chaque profil dispose de son état de quota indépendant. SQLite/FTS5 présélectionne les outils autorisés et Ajv valide les données. Voir [accélération progressive](rust.md), [transport et routage](transport-rust.md) et [catalogue et schémas](catalog-rust.md).
 
 Arborescence cible, non implémentée à ce stade :
 

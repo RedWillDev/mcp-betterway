@@ -1,5 +1,7 @@
 # Transport et routage Rust — v1.2.0
 
+Les mesures et limites de ce document concernent la v1.2.0. Les extensions de l'ABI 3 sont décrites dans [catalogue et schémas](catalog-rust.md).
+
 ## Architecture et activation
 
 Le gateway continue d'utiliser les transports stdio et Streamable HTTP du SDK MCP officiel. Rust/Wasm intervient dans deux composants du chemin d'appel, après les mesures de la v1.1.0 :

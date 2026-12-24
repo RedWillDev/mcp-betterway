@@ -11,3 +11,5 @@ Consulter le [rapport d'audit v1.0.0](docs/security-audit.md), le [modèle sandb
 Les contrôles supplémentaires de la v1.1.0 concernant l'accélérateur Rust/Wasm et son artefact sont décrits dans [la documentation de l'accélérateur](docs/rust.md#sécurité-et-chaîne-de-construction).
 
 Les contrôles ABI 2, l'isolation des quotas et les bornes du codec transport de la v1.2.0 sont décrits dans [transport et routage](docs/transport-rust.md#sécurité-et-compatibilité).
+
+Les contrôles ABI 3 de la v1.3.0 sont décrits dans [catalogues et schémas](docs/catalog-rust.md#sécurité-et-compatibilité).

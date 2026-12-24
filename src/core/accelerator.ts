@@ -12,6 +12,13 @@ interface AcceleratorExports {
   quota_record(now: number): number;
   wire_buffer(): number;
   wire_depth_ok(length: number): number;
+  catalog_buffer(length: number): number;
+  catalog_index(count: number): number;
+  catalog_candidates(count: number): number;
+  catalog_query(length: number): number;
+  catalog_rank(limit: number): number;
+  schema_buffer(length: number): number;
+  schema_check(nodes: number): number;
 }
 
 let cached: AcceleratorExports | null | undefined;
@@ -32,12 +39,15 @@ export function accelerator(): AcceleratorExports | null {
       const module = new WebAssembly.Module(Uint8Array.from(bytes));
       if (WebAssembly.Module.imports(module).length) throw new Error("Accelerator must have no imports");
       const exports = new WebAssembly.Instance(module).exports as unknown as AcceleratorExports;
-      if (!(exports.memory instanceof WebAssembly.Memory) || exports.memory.buffer.byteLength > 4 * 1024 * 1024 ||
-        typeof exports.abi_version !== "function" || exports.abi_version() !== 2 ||
+      if (!(exports.memory instanceof WebAssembly.Memory) || exports.memory.buffer.byteLength > 16 * 1024 * 1024 ||
+        typeof exports.abi_version !== "function" || exports.abi_version() !== 3 ||
         typeof exports.reserve_values !== "function" || typeof exports.percentile_pair !== "function" ||
         typeof exports.quota_init !== "function" || typeof exports.quota_available !== "function" ||
         typeof exports.quota_record !== "function" || typeof exports.wire_buffer !== "function" ||
-        typeof exports.wire_depth_ok !== "function") {
+        typeof exports.wire_depth_ok !== "function" || typeof exports.catalog_buffer !== "function" ||
+        typeof exports.catalog_index !== "function" || typeof exports.catalog_candidates !== "function" ||
+        typeof exports.catalog_query !== "function" || typeof exports.catalog_rank !== "function" ||
+        typeof exports.schema_buffer !== "function" || typeof exports.schema_check !== "function") {
         throw new Error("Incompatible accelerator ABI");
       }
       compiled = module;
@@ -46,6 +56,10 @@ export function accelerator(): AcceleratorExports | null {
   }
   if (!cached && mode === "rust") throw new Error("Rust accelerator is unavailable; run npm run build:rust");
   return cached;
+}
+
+export function newAcceleratorInstance(): AcceleratorExports | null {
+  return accelerator() && compiled ? new WebAssembly.Instance(compiled).exports as unknown as AcceleratorExports : null;
 }
 
 export interface CallQuota {

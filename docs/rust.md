@@ -1,6 +1,6 @@
 # Accélération progressive — v1.1.0
 
-Ce document conserve les résultats et le périmètre de la v1.1.0. Pour l'ABI 2 et les extensions transport/routage, consulter [la v1.2.0](transport-rust.md) et utiliser l'artefact Wasm correspondant à la version du gateway.
+Ce document conserve les résultats et le périmètre de la v1.1.0. Voir aussi les extensions [transport/routage v1.2.0](transport-rust.md) et [catalogue/schémas v1.3.0](catalog-rust.md). Utiliser l'artefact Wasm correspondant à la version du gateway.
 
 ## Installation
 

@@ -1,6 +1,9 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
+mod catalog;
+mod schema;
+
 const MAX_VALUES: usize = 10_000;
 const MAX_WIRE_BYTES: usize = 256 * 1024;
 
@@ -12,7 +15,7 @@ thread_local! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn abi_version() -> u32 {
-    2
+    3
 }
 
 struct Quota {

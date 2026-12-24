@@ -7,6 +7,7 @@ import type {
   JsonSchemaType,
 } from "@modelcontextprotocol/client";
 import type { ArgumentValidator, JsonObject } from "../core/types.ts";
+import { accelerator } from "../core/accelerator.ts";
 
 const MAX_SCHEMA_NODES = 1024,
   MAX_DATA_NODES = 4096;
@@ -84,8 +85,10 @@ function boundedData(value: unknown, maxNodes = MAX_DATA_NODES): boolean {
 /** Expand local JSON pointers under a work budget; deny cycles, scope changes and untrusted regexes. */
 export function isSafeSchema(root: unknown): root is JsonObject {
   if (!record(root) || !boundedData(root)) return false;
+  let text: string;
   try {
-    if (Buffer.byteLength(JSON.stringify(root)) > 64 * 1024) return false;
+    text = JSON.stringify(root);
+    if (Buffer.byteLength(text) > 64 * 1024) return false;
   } catch {
     return false;
   }
@@ -96,9 +99,9 @@ export function isSafeSchema(root: unknown): root is JsonObject {
     draft !== "https://json-schema.org/draft/2020-12/schema"
   )
     return false;
-  let remaining = MAX_SCHEMA_NODES;
-  const active = new Set<object>();
+  const resolved = new Map<string, unknown>();
   function resolve(pointer: string): unknown {
+    if (resolved.has(pointer)) return resolved.get(pointer);
     if (!pointer.startsWith("#/") || pointer.includes("%")) return undefined;
     let node: unknown = root;
     for (const encoded of pointer.slice(2).split("/")) {
@@ -108,57 +111,67 @@ export function isSafeSchema(root: unknown): root is JsonObject {
         return undefined;
       node = (node as Record<string, unknown>)[key];
     }
+    resolved.set(pointer, node);
     return node;
   }
-  function walk(node: unknown, depth: number): boolean {
-    if (--remaining < 0 || depth > 32) return false;
+  function children(node: unknown, visit: (child: unknown) => boolean): boolean {
     if (typeof node === "boolean") return true;
-    if (!record(node) || active.has(node)) return false;
-    active.add(node);
-    try {
-      for (const [key, value] of Object.entries(node)) {
-        if (forbidden.has(key)) return false;
-        if (
-          key === "format" &&
-          (typeof value !== "string" || !Object.hasOwn(formats, value))
-        )
-          return false;
-        if (
-          key === "uniqueItems" &&
-          value === true &&
-          (typeof node.maxItems !== "number" || node.maxItems > 256)
-        )
-          return false;
-        if (
-          key === "$ref" &&
-          (typeof value !== "string" || !walk(resolve(value), depth + 1))
-        )
-          return false;
-        if (schemaMaps.has(key)) {
-          if (!record(value)) return false;
-          for (const child of Object.values(value))
-            if (
-              !(key === "dependencies" && Array.isArray(child)) &&
-              !walk(child, depth + 1)
-            )
-              return false;
-        } else if (
-          schemaArrays.has(key) ||
-          (key === "items" && Array.isArray(value))
-        ) {
+    if (!record(node)) return false;
+    for (const [key, value] of Object.entries(node)) {
+      if (forbidden.has(key)) return false;
+      if (key === "format" && (typeof value !== "string" || !Object.hasOwn(formats, value))) return false;
+      if (key === "uniqueItems" && value === true && (typeof node.maxItems !== "number" || node.maxItems > 256)) return false;
+      if (key === "$ref" && (typeof value !== "string" || !visit(resolve(value)))) return false;
+      if (schemaMaps.has(key)) {
+        if (!record(value)) return false;
+        for (const child of Object.values(value))
           if (
-            !Array.isArray(value) ||
-            value.length > 64 ||
-            !value.every((v) => walk(v, depth + 1))
+            !(key === "dependencies" && Array.isArray(child)) &&
+            !visit(child)
           )
             return false;
-        } else if (schemaChildren.has(key) && !walk(value, depth + 1))
-          return false;
-      }
-      return true;
-    } finally {
-      active.delete(node);
+      } else if (schemaArrays.has(key) || (key === "items" && Array.isArray(value))) {
+        if (!Array.isArray(value) || value.length > 64 || !value.every(visit)) return false;
+      } else if (schemaChildren.has(key) && !visit(value)) return false;
     }
+    return true;
+  }
+
+  const wasm = text.length >= 1024 && text.includes('"$ref"') ? accelerator() : null;
+  if (wasm) {
+    const nodes: unknown[] = [root];
+    const indices = new Map<unknown, number>([[root, 0]]);
+    const edges: number[] = [], offsets = [0];
+    for (let i = 0; i < nodes.length; i++) {
+      if (!children(nodes[i], child => {
+        if (edges.length >= MAX_SCHEMA_NODES - 1) return false;
+        let index = indices.get(child);
+        if (index === undefined) {
+          if (nodes.length >= MAX_SCHEMA_NODES) return false;
+          index = nodes.length;
+          indices.set(child, index);
+          nodes.push(child);
+        }
+        edges.push(index);
+        return true;
+      })) return false;
+      offsets.push(edges.length);
+    }
+    const pointer = wasm.schema_buffer(offsets.length + edges.length);
+    if (!pointer) return false;
+    const graph = new Uint32Array(wasm.memory.buffer, pointer, offsets.length + edges.length);
+    graph.set(offsets);
+    graph.set(edges, offsets.length);
+    return wasm.schema_check(nodes.length) === 1;
+  }
+
+  let remaining = MAX_SCHEMA_NODES;
+  const active = new Set<unknown>();
+  function walk(node: unknown, depth: number): boolean {
+    if (--remaining < 0 || depth > 32 || active.has(node)) return false;
+    active.add(node);
+    try { return children(node, child => walk(child, depth + 1)); }
+    finally { active.delete(node); }
   }
   return walk(root, 0);
 }
@@ -180,8 +193,7 @@ export function isSupportedSchema(schema: unknown): schema is JsonObject {
   }
 }
 
-function compile(schema: JsonObject): ValidateFunction {
-  if (!isSafeSchema(schema)) throw new Error("Unsupported schema");
+function compiler(draft7: boolean) {
   const options = {
     strict: true,
     allowUnionTypes: true,
@@ -189,13 +201,11 @@ function compile(schema: JsonObject): ValidateFunction {
     validateSchema: true,
     ownProperties: true,
     inlineRefs: false,
+    addUsedSchema: false,
     loopRequired: 64,
     loopEnum: 64,
   };
-  const ajv =
-    schema.$schema === "http://json-schema.org/draft-07/schema#"
-      ? new Ajv(options)
-      : new Ajv2020(options);
+  const ajv = draft7 ? new Ajv(options) : new Ajv2020(options);
   for (const [name, max] of Object.entries(formats)) {
     const format = fullFormats[name as FormatName];
     const validator =
@@ -213,11 +223,12 @@ function compile(schema: JsonObject): ValidateFunction {
             : false),
     });
   }
-  return ajv.compile(schema);
+  return ajv;
 }
 
 function createCompiler() {
   const cache = new Map<string, ValidateFunction | null>();
+  const shared = new Map<boolean, ReturnType<typeof compiler>>();
   return (schema: JsonObject) => {
     let key: string;
     try {
@@ -228,7 +239,18 @@ function createCompiler() {
     if (!cache.has(key)) {
       let compiled: ValidateFunction | null = null;
       try {
-        compiled = compile(schema);
+        if (!isSafeSchema(schema)) throw new Error("Unsupported schema");
+        const draft7 = schema.$schema === "http://json-schema.org/draft-07/schema#";
+        // AJV traverses non-schema metadata for identifiers. Keep any such document
+        // in a dedicated compiler so its references cannot affect another validator.
+        const scoped = /"(?:\$ref|\$id|id|\$anchor|\$dynamicAnchor|\$recursiveAnchor)"\s*:/.test(key);
+        let ajv = scoped ? undefined : shared.get(draft7);
+        if (!ajv) {
+          ajv = compiler(draft7);
+          if (!scoped) shared.set(draft7, ajv);
+        }
+        try { compiled = ajv.compile(schema); }
+        finally { if (!scoped) ajv.removeSchema(); }
       } catch {
         /* Invalid/unsupported schemas fail closed. */
       }
