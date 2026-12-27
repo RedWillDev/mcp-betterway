@@ -197,6 +197,10 @@ export class HistoryStore {
     return [...queued,...pending,...rows].slice(0,limit).reverse().map(row=>decode(kind,String(row.payload)));
   }
 
+  get blocked(){
+    return !!this.#batch&&this.#batch!==this.#saved;
+  }
+
   append<K extends Kind>(kind:K,event:Events[K]){
     if(this.#closed)return;
     const {timestamp,durationMs}=event as AuditRecord;

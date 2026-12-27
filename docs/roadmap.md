@@ -79,6 +79,12 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 **Avancement :** dashboard local authentifié, historique expurgé et métriques HTTP/outil/profil, coûts estimés réglables, recommandations manuelles, expiration des identifiants et incidents upstream avec récupération. Tests Chromium et charge reproductible de 1 000 appels sur 1 000 outils, optimisations mesurées de FTS et de résolution des alias. Voir [guide opérateur](administration.md).
 
+## v1.5.7 — Panne complète du stockage
+
+- [x] Suspendre les appels amont si un événement reste uniquement en mémoire et reprendre après persistance.
+- [x] Tester les refus, le redémarrage brutal et la reprise sans doublon. Documenter l’installation et les limites de Gmail.
+- Préparation de la v1.6.0 selon les [critères de publication](release-1.6.md).
+
 ## v1.5.6 — Reprise en cas d’indisponibilité de la réserve
 
 - [x] Réessayer l’allocation indépendamment du journal et reprendre depuis le fichier de secours ou la base principale.

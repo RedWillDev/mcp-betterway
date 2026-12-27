@@ -1,4 +1,4 @@
-# OAuth fournisseurs et historique SQLite — v1.5.6
+# OAuth fournisseurs et historique SQLite — v1.5.7
 
 ## Connexion à un serveur MCP
 
@@ -79,7 +79,9 @@ Depuis la v1.5.6, Betterway réessaie l’allocation si la réserve manque. Si u
 
 Lorsque les deux fichiers refusent l’écriture, Betterway peut enregistrer le lot directement dans la base principale si le journal reste lisible et la base accessible en écriture. Le point de reprise est validé dans la même transaction. Si le nettoyage échoue, l’historique continue de recevoir les événements et le dashboard reste en état dégradé pendant les nouvelles tentatives.
 
-Si aucun support ne peut enregistrer les événements, la file reste bornée en mémoire. Un arrêt brutal peut alors perdre les événements encore uniquement en mémoire. Une réserve préallouée protège contre la saturation du disque tant que le système de fichiers permet de réécrire les blocs existants.
+Depuis la v1.5.7, si aucun support ne peut enregistrer les événements, les nouveaux appels d’outils et les lectures amont de ressources et de prompts retournent BUSY avant consommation des quotas ou approbations. Le contrôle porte sur les événements en attente de persistance. Les refus BUSY sans appel amont ne remplacent pas les audits en attente. Les observations HTTP supplémentaires sont ignorées lorsque leur historique est plein pendant la panne.
+
+Le stockage est réessayé chaque seconde. Dès que la file est persistée, les appels redeviennent possibles. Les opérations déjà en cours peuvent encore produire des événements. Un arrêt brutal avant la reprise peut perdre les événements uniquement en mémoire. Une réserve préallouée protège contre la saturation du disque tant que le système de fichiers permet de réécrire les blocs existants.
 
 Le test Docker de la CI utilise un volume temporaire isolé de 4 Mio. Il vérifie la lecture de 42 événements après SIGKILL avec zéro bloc libre, puis leur présence sans doublon après libération d’espace et redémarrage.
 

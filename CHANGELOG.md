@@ -1,4 +1,10 @@
-# MCP Betterway — v1.5.6
+# MCP Betterway — v1.5.7
+
+- Quand tous les supports d’historique refusent l’écriture, Betterway suspend les nouveaux appels amont jusqu’à la persistance du lot en mémoire. Les refus répétés ne remplacent pas les appels déjà enregistrés.
+- Les tests couvrent l’arrêt brutal, la reprise automatique et la conservation des événements déjà validés. Un événement uniquement en mémoire reste vulnérable à un arrêt brutal.
+- [Installation et connexion à Codex](https://github.com/RedWillDev/mcp-betterway/blob/v1.5.7/docs/installation.md) et [préparation de la v1.6.0](https://github.com/RedWillDev/mcp-betterway/blob/v1.5.7/docs/release-1.6.md).
+
+## v1.5.6
 
 - Une allocation de réserve refusée est réessayée sans bloquer l’historique. Une réécriture impossible permet de revenir au fichier de secours ordinaire.
 - Si les deux fichiers échouent, Betterway peut enregistrer les événements dans la base principale lorsque le journal reste lisible. Les points de reprise évitent les doublons après redémarrage.

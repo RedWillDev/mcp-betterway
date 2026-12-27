@@ -2,9 +2,11 @@
 
 Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, découvrir, sélectionner et gouverner de nombreux outils MCP, sans charger systématiquement toutes leurs descriptions dans le contexte du modèle.
 
-> **Version 1.5.6 — gateway local stable.** Outils, ressources et prompts MCP par profil, OAuth fournisseurs, stdio et Streamable HTTP, découverte, approbations, recherche universelle, dashboard avec historique SQLite, Prometheus et OpenTelemetry. Accélérateur Rust/Wasm optionnel. Code Mode serveur expérimental et opt-in.
+> **Version 1.5.7 — gateway local stable.** Outils, ressources et prompts MCP par profil, OAuth fournisseurs, stdio et Streamable HTTP, découverte, approbations, recherche universelle, dashboard avec historique SQLite, Prometheus et OpenTelemetry. Accélérateur Rust/Wasm optionnel. Code Mode serveur expérimental et opt-in.
 
 ## Installer et tester
+
+Suivre le [tutoriel d’installation et de connexion à Codex](docs/installation.md) pour vérifier un premier appel local et consulter les limites de Gmail.
 
 Node.js 24.15.0 ou supérieur (branche LTS 24) est recommandé. Depuis la racine du dépôt :
 
@@ -32,7 +34,7 @@ npm run benchmark:catalog
 npm run test:load:high
 ```
 
-Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. La v1.5.6 utilise l'ABI 3. Voir les [mesures catalogue et schémas](docs/catalog-rust.md) et la [documentation Rust](docs/rust.md) pour la vérification d'intégrité.
+Le mode opérateur `BETTERWAY_ACCELERATOR=rust` exige le module. `BETTERWAY_ACCELERATOR=typescript` sélectionne le moteur JavaScript. La v1.5.7 utilise l'ABI 3. Voir les [mesures catalogue et schémas](docs/catalog-rust.md) et la [documentation Rust](docs/rust.md) pour la vérification d'intégrité.
 
 ## Utiliser le gateway
 
@@ -127,6 +129,8 @@ L'objectif est de **ne pas imbriquer inutilement deux Code Modes** et de ne pas 
 
 ## Documentation
 
+- [Installation, Codex et Gmail](docs/installation.md)
+- [Critères de validation de la v1.6.0](docs/release-1.6.md)
 - [Compatibilité clients MCP (v1.0.0)](docs/compatibility.md)
 - [Audit de sécurité de la release](docs/security-audit.md)
 - [Politique de sécurité](SECURITY.md)
