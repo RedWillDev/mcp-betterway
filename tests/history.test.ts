@@ -130,7 +130,9 @@ test("failed replacement is retried on shutdown and recovered after restart",t=>
   const dir=mkdtempSync(join(tmpdir(),"betterway-write-")),file=join(dir,"history.sqlite");
   const store=new HistoryStore(file,defaultAdministration);
   const journal=new DatabaseSync(file+".pending.sqlite");
+  const primary=new DatabaseSync(file);
   try{
+    primary.exec("BEGIN IMMEDIATE");
     journal.exec("BEGIN IMMEDIATE");
     const rename=t.mock.method(fs,"renameSync",()=>{throw Object.assign(new Error("Write failed"),{code:"EIO"});});
     syncBuiltinESMExports();
@@ -141,13 +143,14 @@ test("failed replacement is retried on shutdown and recovered after restart",t=>
     }finally{rename.mock.restore();syncBuiltinESMExports();}
     store.close();
     assert.equal(existsSync(file+".pending.recovery"),true);
+    primary.exec("ROLLBACK");
     journal.exec("ROLLBACK");
     const restarted=new HistoryStore(file,defaultAdministration);
     try{
       assert.equal(restarted.degraded,false);
       assert.deepEqual(restarted.load("http",()=>{}).map(e=>e.durationMs),[1]);
     }finally{restarted.close();}
-  }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
+  }finally{store.close();primary.close();journal.close();rmSync(dir,{recursive:true});}
 });
 
 test("an abrupt exit during ENOSPC recovers both the saved and the new event",{timeout:10000},()=>{
@@ -177,6 +180,101 @@ test("an abrupt exit during ENOSPC recovers both the saved and the new event",{t
       assert.equal(restarted.degraded,false);
     }finally{restarted.close();}
   }finally{journal.close();rmSync(dir,{recursive:true});}
+});
+
+test("failed reserve allocation does not block history and is retried when storage recovers",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-allocation-")),file=join(dir,"history.sqlite");
+  const reserve=file+".pending.reserve";
+  const fail=t.mock.method(fs,"writeSync",()=>{throw Object.assign(new Error("allocation failed"),{code:"EIO"});});
+  syncBuiltinESMExports();
+  let store:HistoryStore;
+  try{store=new HistoryStore(file,defaultAdministration);}
+  finally{fail.mock.restore();syncBuiltinESMExports();}
+  try{
+    assert.ok(fail.mock.callCount()>0);
+    assert.equal(existsSync(reserve),false);
+    assert.equal(store.degraded,true);
+    const journal=new DatabaseSync(file+".pending.sqlite");
+    try{
+      journal.exec("BEGIN IMMEDIATE");
+      store.append("http",{timestamp:Date.now(),durationMs:1,surface:"native",status:200});
+      assert.ok(fs.statSync(reserve).size>0);
+    }finally{journal.close();}
+    store.prune();
+    assert.equal(store.degraded,false);
+    assert.equal(store.load("http",()=>{}).length,1);
+  }finally{store.close();rmSync(dir,{recursive:true});}
+});
+
+test("a failed reserve rewrite falls back to the newer regular snapshot across a restart",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-rewrite-")),file=join(dir,"history.sqlite");
+  const store=new HistoryStore(file,defaultAdministration);
+  const journal=new DatabaseSync(file+".pending.sqlite");
+  const event=(durationMs:number)=>({timestamp:Date.now(),durationMs,surface:"native" as const,status:200});
+  try{
+    journal.exec("BEGIN IMMEDIATE");
+    const full=t.mock.method(fs,"writeFileSync",()=>{throw Object.assign(new Error("Full"),{code:"ENOSPC"});});
+    syncBuiltinESMExports();
+    try{store.append("http",event(1));}
+    finally{full.mock.restore();syncBuiltinESMExports();}
+    const fail=t.mock.method(fs,"writeSync",()=>{throw Object.assign(new Error("Unavailable"),{code:"EIO"});});
+    syncBuiltinESMExports();
+    try{
+      store.append("http",event(2));
+      assert.ok(existsSync(file+".pending.recovery"));
+      store.close();
+      journal.exec("ROLLBACK");
+      const restarted=new HistoryStore(file,defaultAdministration);
+      try{
+        assert.equal(restarted.degraded,true);
+        assert.deepEqual(restarted.load("http",()=>{}).map(e=>e.durationMs),[1,2]);
+        const primary=new DatabaseSync(file);
+        try{assert.equal(primary.prepare("SELECT count(*) n FROM betterway_history_http").get()?.n,2);}
+        finally{primary.close();}
+        fail.mock.restore();
+        syncBuiltinESMExports();
+        restarted.prune();
+        assert.equal(restarted.degraded,false);
+      }finally{restarted.close();}
+    }finally{fail.mock.restore();syncBuiltinESMExports();}
+    const final=new HistoryStore(file,defaultAdministration);
+    try{assert.deepEqual(final.load("http",()=>{}).map(e=>e.durationMs),[1,2]);}
+    finally{final.close();}
+  }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
+});
+
+test("direct SQLite commit survives restart with an older reserve and a locked journal",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-direct-")),file=join(dir,"history.sqlite");
+  const store=new HistoryStore(file,defaultAdministration);
+  const journal=new DatabaseSync(file+".pending.sqlite");
+  const event=(durationMs:number)=>({timestamp:Date.now(),durationMs,surface:"native" as const,status:200});
+  try{
+    journal.exec("BEGIN IMMEDIATE");
+    const full=t.mock.method(fs,"writeFileSync",()=>{throw Object.assign(new Error("Full"),{code:"ENOSPC"});});
+    syncBuiltinESMExports();
+    try{
+      store.append("http",event(1));
+      const fail=t.mock.method(fs,"writeSync",()=>{throw Object.assign(new Error("Unavailable"),{code:"EIO"});});
+      syncBuiltinESMExports();
+      try{
+        store.append("http",event(2));
+        store.append("http",event(3));
+        assert.equal(fail.mock.callCount(),2);
+      }finally{fail.mock.restore();syncBuiltinESMExports();}
+    }finally{full.mock.restore();syncBuiltinESMExports();}
+    store.close();
+    const restarted=new HistoryStore(file,defaultAdministration);
+    try{
+      assert.deepEqual(restarted.load("http",()=>{}).map(e=>e.durationMs),[1,2,3]);
+      restarted.append("http",event(4));
+      journal.exec("ROLLBACK");
+      restarted.prune();
+      assert.equal(restarted.degraded,false);
+    }finally{restarted.close();}
+    const final=new HistoryStore(file,defaultAdministration);
+    try{assert.deepEqual(final.load("http",()=>{}).map(e=>e.durationMs),[1,2,3,4]);}
+    finally{final.close();}
+  }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
 });
 
 test("the reserve tracks retention caps and defers resizing until the active batch is replayed",t=>{
@@ -213,11 +311,13 @@ test("a torn reserve write leaves the previous slot recoverable",t=>{
   const dir=mkdtempSync(join(tmpdir(),"betterway-torn-")),file=join(dir,"history.sqlite");
   const store=new HistoryStore(file,{...defaultAdministration,maxEvents:3,maxIncidents:2});
   const journal=new DatabaseSync(file+".pending.sqlite");
+  const primary=new DatabaseSync(file);
   const event=(durationMs:number)=>({timestamp:Date.now(),durationMs,surface:"native" as const,status:200});
   try{
     const reserve=file+".pending.reserve";
     const size=fs.statSync(reserve).size;
     assert.ok(size>=2*8*768);
+    primary.exec("BEGIN IMMEDIATE");
     journal.exec("BEGIN IMMEDIATE");
     const full=t.mock.method(fs,"writeFileSync",()=>{throw Object.assign(new Error("Full"),{code:"ENOSPC"});});
     syncBuiltinESMExports();
@@ -239,28 +339,32 @@ test("a torn reserve write leaves the previous slot recoverable",t=>{
         finally{restarted.close();}
       }finally{broken.mock.restore();syncBuiltinESMExports();}
     }finally{full.mock.restore();syncBuiltinESMExports();}
+    primary.exec("ROLLBACK");
     journal.exec("ROLLBACK");
     store.prune();
     assert.deepEqual(store.load("http",()=>{}).map(e=>e.durationMs),[1,2,3]);
     assert.equal(store.degraded,false);
-  }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
+  }finally{store.close();primary.close();journal.close();rmSync(dir,{recursive:true});}
 });
 
 test("the journal can drain memory directly when the recovery file is unavailable",()=>{
   const dir=mkdtempSync(join(tmpdir(),"betterway-redirect-")),file=join(dir,"history.sqlite");
   const store=new HistoryStore(file,defaultAdministration);
   const journal=new DatabaseSync(file+".pending.sqlite");
+  const primary=new DatabaseSync(file);
   try{
+    primary.exec("BEGIN IMMEDIATE");
     journal.exec("BEGIN IMMEDIATE");
     fs.mkdirSync(file+".pending.recovery");
     store.append("http",{timestamp:Date.now(),durationMs:1,surface:"native",status:200});
     assert.equal(store.degraded,true);
+    primary.exec("ROLLBACK");
     journal.exec("ROLLBACK");
     store.prune();
     assert.equal(store.degraded,false);
     assert.equal(fs.statSync(file+".pending.recovery").isDirectory(),true);
     assert.equal(store.load("http",()=>{}).length,1);
-  }finally{store.close();journal.close();rmSync(dir,{recursive:true});}
+  }finally{store.close();primary.close();journal.close();rmSync(dir,{recursive:true});}
 });
 
 test("locked journal expires the recovery snapshot without new events",()=>{

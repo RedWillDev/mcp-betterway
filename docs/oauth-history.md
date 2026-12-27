@@ -1,4 +1,4 @@
-# OAuth fournisseurs et historique SQLite — v1.5.5
+# OAuth fournisseurs et historique SQLite — v1.5.6
 
 ## Connexion à un serveur MCP
 
@@ -75,7 +75,11 @@ Depuis la v1.5.5, l’activation de l’historique SQLite préalloue `<historyFi
 
 Si l’écriture du secours échoue avec `ENOSPC` ou `EDQUOT`, Betterway écrit les événements expurgés dans deux emplacements alternés de la réserve. Il synchronise les données et vérifie leur somme SHA-256 au redémarrage. Après une écriture interrompue, il reprend la dernière copie valide. Le transfert au journal conserve les points de reprise existants.
 
-La protection dépend d’une allocation préalable réussie et de la capacité du système de fichiers à réécrire les blocs existants. Si la réserve est indisponible ou si ces écritures échouent, Betterway garde la file bornée en mémoire et réessaie, y compris à l’arrêt. Un arrêt brutal peut alors perdre les événements encore uniquement en mémoire.
+Depuis la v1.5.6, Betterway réessaie l’allocation si la réserve manque. Si une réserve active refuse l’écriture, il essaie le fichier de secours ordinaire. Au redémarrage, il compare les deux copies d’un même lot et conserve celle dont le dernier numéro est le plus élevé.
+
+Lorsque les deux fichiers refusent l’écriture, Betterway peut enregistrer le lot directement dans la base principale si le journal reste lisible et la base accessible en écriture. Le point de reprise est validé dans la même transaction. Si le nettoyage échoue, l’historique continue de recevoir les événements et le dashboard reste en état dégradé pendant les nouvelles tentatives.
+
+Si aucun support ne peut enregistrer les événements, la file reste bornée en mémoire. Un arrêt brutal peut alors perdre les événements encore uniquement en mémoire. Une réserve préallouée protège contre la saturation du disque tant que le système de fichiers permet de réécrire les blocs existants.
 
 Le test Docker de la CI utilise un volume temporaire isolé de 4 Mio. Il vérifie la lecture de 42 événements après SIGKILL avec zéro bloc libre, puis leur présence sans doublon après libération d’espace et redémarrage.
 
