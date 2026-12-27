@@ -1,5 +1,38 @@
 # Installer MCP Betterway et vérifier le premier appel
 
+## Installation avec Docker
+
+Téléchargez [compose.yaml](https://github.com/RedWillDev/mcp-betterway/releases/download/v1.5.7/compose.yaml) dans un dossier privé. Démarrez Docker Desktop en mode conteneurs Linux. Depuis ce dossier, créez les deux jetons une seule fois dans PowerShell.
+
+```powershell
+if (Test-Path .env) { throw "Conservez le fichier .env existant." }
+@(
+  "BETTERWAY_CLIENT_TOKEN=$([guid]::NewGuid().ToString('N'))"
+  "BETTERWAY_ADMIN_TOKEN=$([guid]::NewGuid().ToString('N'))"
+) | Set-Content .env -Encoding ascii
+```
+
+Le Compose utilise `ghcr.io/redwilldev/mcp-betterway:1.5.7`. Si GitHub Container Registry exige une connexion, téléchargez l’[archive Linux amd64](https://github.com/RedWillDev/mcp-betterway/releases/download/v1.5.7/betterway-1.5.7-linux-amd64.tar.gz) et sa [somme SHA-256](https://github.com/RedWillDev/mcp-betterway/releases/download/v1.5.7/betterway-1.5.7-linux-amd64.tar.gz.sha256) dans le même dossier. Vérifiez et importez l’image avant le démarrage.
+
+```powershell
+$archive = 'betterway-1.5.7-linux-amd64.tar.gz'
+$expected = (Get-Content "$archive.sha256" -Raw).Split(' ')[0]
+if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw "Empreinte invalide" }
+docker load -i $archive
+```
+
+Démarrez avec `docker compose up -d --wait`. Le service `relay` transmet les connexions du PC au port local de Betterway dans le conteneur. Les deux services utilisent la même image. Le [dashboard](http://127.0.0.1:8767/admin) demande le jeton admin. Le volume `history` conserve l’historique. Pour arrêter, utilisez `docker compose down`.
+
+Pour Codex, définissez `BETTERWAY_CLIENT_TOKEN` dans l’environnement qui lance le client. Le fichier `.env` est lu par Compose. Ajoutez cette section à `config.toml`.
+
+```toml
+[mcp_servers.betterway]
+url = "http://127.0.0.1:8767/mcp/discovery"
+bearer_token_env_var = "BETTERWAY_CLIENT_TOKEN"
+```
+
+Le profil `reader` donne accès à `alpha:echo` pour vérifier la connexion. Pour vos fournisseurs, montez une configuration de confiance sur `/app/config.json` avec la ligne prévue dans le Compose. Conservez le port interne 8767 et les noms des deux variables de jeton. L’image contient le moteur TypeScript et les dépendances de production.
+
 ## 1. Installer la version stable
 
 Installez Git et Node.js 24 LTS (24.15.0 ou supérieur). Ces commandes fonctionnent dans PowerShell et dans un terminal Unix. Docker est nécessaire uniquement pour les tests Docker, la compilation Rust et le Code Mode serveur.

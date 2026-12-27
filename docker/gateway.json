@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "alpha": {"transport":"stdio","cwd":"/app","command":"node","args":["src/fixtures/upstream.ts","alpha"]}
+  },
+  "tools": [{"id":"alpha:echo","groups":["read"],"effect":"read","direct":true}],
+  "profiles": {"reader":{"groups":["read"],"tokenEnv":"BETTERWAY_CLIENT_TOKEN"}},
+  "http": {"port":8767,"adminTokenEnv":"BETTERWAY_ADMIN_TOKEN"},
+  "administration": {"historyFile":"/data/history.sqlite"}
+}
