@@ -1,0 +1,56 @@
+name: betterway
+services:
+  betterway:
+    image: ghcr.io/redwilldev/mcp-betterway:1.5.7
+    pull_policy: missing
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      BETTERWAY_CLIENT_TOKEN: ${BETTERWAY_CLIENT_TOKEN:?Définir BETTERWAY_CLIENT_TOKEN}
+      BETTERWAY_ADMIN_TOKEN: ${BETTERWAY_ADMIN_TOKEN:?Définir BETTERWAY_ADMIN_TOKEN}
+    volumes:
+      # For a custom configuration, mount a trusted file here.
+      # - ./config.local.json:/app/config.json:ro
+      - history:/data
+    ports:
+      - "127.0.0.1:8767:8766"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8767/admin').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Betterway listens on loopback. Share its network namespace without changing that binding.
+  relay:
+    image: ghcr.io/redwilldev/mcp-betterway:1.5.7
+    pull_policy: missing
+    network_mode: service:betterway
+    depends_on:
+      betterway:
+        condition: service_healthy
+        restart: true
+    init: true
+    restart: unless-stopped
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint:
+      - node
+      - -e
+      - |
+        const net = require('node:net');
+        const server = net.createServer(client => {
+          const gateway = net.connect(8767, '127.0.0.1');
+          client.on('error', () => gateway.destroy());
+          gateway.on('error', () => client.destroy());
+          client.pipe(gateway).pipe(client);
+        });
+        server.maxConnections = 128;
+        server.listen(8766, '0.0.0.0');
+
+volumes:
+  history:

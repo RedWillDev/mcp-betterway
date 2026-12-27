@@ -6,6 +6,8 @@ Agrégateur MCP indépendant du client : un seul point d'accès pour connecter, 
 
 ## Installer et tester
 
+Pour Docker Desktop, utiliser [l’image préconstruite et le fichier Compose](docs/installation.md#installation-avec-docker).
+
 Suivre le [tutoriel d’installation et de connexion à Codex](docs/installation.md) pour vérifier un premier appel local et consulter les limites de Gmail.
 
 Node.js 24.15.0 ou supérieur (branche LTS 24) est recommandé. Depuis la racine du dépôt :

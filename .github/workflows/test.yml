@@ -92,3 +92,67 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" dist/betterway_accelerator.wasm dist/betterway_accelerator.wasm.sha256 --verify-tag --title "MCP Betterway $GITHUB_REF_NAME" --notes-file CHANGELOG.md
           fi
+  image:
+    needs: [test, release]
+    if: >-
+      always() && needs.test.result == 'success' && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || needs.release.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Identify the published source and check for an existing archive
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if ! git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then exit 0; fi
+          if ! git diff --quiet "$tag" HEAD -- src package.json package-lock.json; then exit 0; fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
+          archive="betterway-$version-linux-amd64.tar.gz"
+          gh release view "$tag" --json isDraft,isPrerelease,assets > release.json
+          jq -e '(.isDraft or .isPrerelease) | not' release.json
+          if jq -e --arg name "$archive" 'any(.assets[]; .name == $name)' release.json; then exit 0; fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - name: Build and verify the image without local source mounts
+        if: steps.target.outputs.image
+        env:
+          IMAGE: ${{ steps.target.outputs.image }}
+        run: |
+          docker build --file docker/gateway.Dockerfile --tag "$IMAGE" .
+          export BETTERWAY_CLIENT_TOKEN=$(openssl rand -hex 32)
+          export BETTERWAY_ADMIN_TOKEN=$(openssl rand -hex 32)
+          trap 'docker compose down -v' EXIT
+          test "$(docker compose config --images | sort -u)" = "$IMAGE"
+          docker compose up --no-build --pull never --wait --wait-timeout 60
+          curl -fsS -H "Authorization: Bearer $BETTERWAY_ADMIN_TOKEN" http://127.0.0.1:8767/admin/health | jq -e 'any(.[]; .server == "alpha" and .state == "ready")'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8767/admin/health)" = 401
+      - name: Publish the portable Docker archive
+        if: steps.target.outputs.image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.target.outputs.image }}
+          TAG: ${{ steps.target.outputs.tag }}
+          ARCHIVE: ${{ steps.target.outputs.archive }}
+        run: |
+          docker save "$IMAGE" | gzip -n > "$ARCHIVE"
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" compose.yaml
+      - name: Publish the container to GitHub Container Registry
+        if: steps.target.outputs.image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.target.outputs.image }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
