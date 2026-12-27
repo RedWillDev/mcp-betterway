@@ -104,6 +104,7 @@ export class HistoryStore {
   #reserve:HistoryReserve;
   #reserveReady=false;
   #batch?:Batch;
+  #sequence=0;
   // The persisted snapshot may lag behind the current in-memory queue.
   #saved?:Batch;
   #limits:Record<Kind,number>;
@@ -122,8 +123,7 @@ export class HistoryStore {
     this.#limits={audit:config.maxEvents,http:config.maxEvents,incidents:config.maxIncidents};
     this.#recoveryFile=file+".pending.recovery";
     this.#reserve=new HistoryReserve(file+".pending.reserve",2*config.maxEvents+config.maxIncidents);
-    const reserved=this.#prepareReserve();
-    this.#batch=reserved?parseBatch(reserved):readBatch(this.#recoveryFile);
+    this.#batch=this.#prepareReserve();
     this.#saved=this.#batch;
     this.#journal=new DatabaseSync(file+".pending.sqlite");
     try{
@@ -137,24 +137,30 @@ export class HistoryStore {
   }
 
   #prepareReserve(){
+    let reserved:string|undefined;
     try{
-      const snapshot=this.#reserve.prepare();
+      reserved=this.#reserve.prepare();
       this.#reserveReady=true;
-      return snapshot;
     }catch(error){
-      if(!["ENOSPC","EDQUOT"].includes((error as NodeJS.ErrnoException).code??""))throw error;
+      if(!(error as NodeJS.ErrnoException).code)throw error;
     }
+    const regular=readBatch(this.#recoveryFile);
+    if(!reserved)return regular;
+    const batch=parseBatch(reserved);
+    if(!regular)return batch;
+    if(regular.id!==batch.id)throw new Error("Conflicting history recovery batches");
+    return (regular.rows.at(-1)?.seq??0)>(batch.rows.at(-1)?.seq??0)?regular:batch;
   }
 
   #exists(table:string,db=this.#db){
     return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table);
   }
 
-  #checkpoint(){
-    if(!this.#id)return 0;
+  #checkpoint(id=this.#id){
+    if(!id)return 0;
     if(!this.#readCheckpoint&&!this.#exists("betterway_history_checkpoint"))return 0;
     this.#readCheckpoint??=this.#db.prepare("SELECT seq FROM betterway_history_checkpoint WHERE id=?");
-    return Number(this.#readCheckpoint.get(this.#id)?.seq??0);
+    return Number(this.#readCheckpoint.get(id)?.seq??0);
   }
 
   load<K extends Kind>(kind:K,restore:(rows:Events[K][])=>void):Events[K][]{
@@ -174,9 +180,10 @@ export class HistoryStore {
       if(!this.#id&&this.#exists("identity",this.#journal)){
         this.#id=String(this.#journal.prepare("SELECT id FROM identity").get()!.id);
       }
-      recovered=this.#recovered();
+      recovered=this.#journalReceipt();
     }catch(error){defer(error);}
     try{
+      if(this.#batch)recovered=Math.max(recovered,this.#checkpoint("direct:"+this.#batch.id));
       checkpoint=this.#checkpoint();
       if(this.#exists(table))rows=this.#db.prepare("SELECT payload FROM "+table+" WHERE at>=? ORDER BY seq DESC LIMIT ?").all(cutoff,limit);
     }catch(error){defer(error);}
@@ -213,7 +220,7 @@ export class HistoryStore {
     this.#id=String(this.#journal.prepare("SELECT id FROM identity").get()!.id);
   }
 
-  #recovered(){
+  #journalReceipt(){
     if(!this.#batch||!this.#exists("recovery_checkpoint",this.#journal))return 0;
     return Number(this.#journal.prepare("SELECT seq FROM recovery_checkpoint WHERE id=?").get(this.#batch.id)?.seq??0);
   }
@@ -224,13 +231,13 @@ export class HistoryStore {
       this.#prepareJournal();
       const insert=this.#journal.prepare("INSERT INTO pending(kind,at,payload) VALUES (?,?,?)");
       if(this.#batch){
-        const previous=this.#recovered();
+        const previous=Math.max(this.#journalReceipt(),this.#checkpoint("direct:"+this.#batch.id));
         const cutoff=Date.now()-this.#retention;
         for(const row of this.#batch.rows){
           if(row.seq>previous&&row.at>=cutoff)insert.run(row.kind,row.at,row.payload);
         }
         // The receipt and the imported rows must survive or roll back together.
-        const last=this.#batch.rows.at(-1)?.seq??0;
+        const last=Math.max(previous,this.#batch.rows.at(-1)?.seq??0);
         this.#journal.prepare("INSERT OR REPLACE INTO recovery_checkpoint VALUES (1,?,?)").run(this.#batch.id,last);
       }
       if(event)insert.run(event.kind,event.at,event.payload);
@@ -247,8 +254,15 @@ export class HistoryStore {
     const rows=[...(this.#batch?.rows??[])];
     const cutoff=Date.now()-this.#retention;
     if(event&&event.at>=cutoff){
-      const seq=(rows.at(-1)?.seq??0)+1;
-      rows.push({...event,seq});
+      // A stale snapshot may precede a newer transaction committed directly to SQLite.
+      if(!this.#sequence&&this.#batch){
+        this.#sequence=rows.at(-1)?.seq??0;
+        try{this.#sequence=Math.max(this.#sequence,this.#journalReceipt());}
+        catch{/* A locked journal may be temporarily unreadable. */}
+        try{this.#sequence=Math.max(this.#sequence,this.#checkpoint("direct:"+id));}
+        catch{/* A locked history database may be temporarily unreadable. */}
+      }
+      rows.push({...event,seq:++this.#sequence});
     }
     const remaining={...this.#limits};
     const kept:Pending[]=[];
@@ -271,21 +285,23 @@ export class HistoryStore {
   }
 
   #saveSnapshot(batch:Batch){
-    if(!this.#reserve.active){
+    if(this.#reserve.active){
+      try{this.#reserve.save(JSON.stringify(batch));}
+      catch{saveBatch(this.#recoveryFile,batch);}
+    }else{
       try{
         saveBatch(this.#recoveryFile,batch);
-        return;
       }catch(error){
         if(!this.#reserveReady||!["ENOSPC","EDQUOT"].includes((error as NodeJS.ErrnoException).code??""))throw error;
+        this.#reserve.save(JSON.stringify(batch));
       }
     }
-    // The existing blocks can be overwritten without allocating a temporary file.
-    this.#reserve.save(JSON.stringify(batch));
   }
 
   #removeSnapshot(){
-    if(!this.#saved&&!this.#reserve.active&&!lstatSync(this.#recoveryFile,{throwIfNoEntry:false})?.isFile())return;
-    try{unlinkSync(this.#recoveryFile);}
+    try{
+      if(lstatSync(this.#recoveryFile,{throwIfNoEntry:false})?.isFile())unlinkSync(this.#recoveryFile);
+    }
     catch(error){
       if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;
     }
@@ -303,19 +319,26 @@ export class HistoryStore {
   }
 
   #sync(event?:Omit<Pending,"seq">){
+    if(!this.#reserveReady){
+      try{this.#reserveReady=this.#reserve.retryAllocation();}
+      catch{/* Independent of the journal and the regular snapshot. */}
+    }
     try{
       this.#stage(event);
     }catch{
       if(event||this.#batch||this.#saved){
         try{this.#queue(event);}
-        catch{/* The next retry can persist the in-memory batch or transfer it directly. */}
+        catch{
+          // A readable journal and writable main database can still commit the batch.
+          if(this.#batch&&this.#batch!==this.#saved)this.#flush(false,this.#batch);
+        }
       }
       this.#retryLater();
       return;
     }
     if(this.#batch||this.#saved){
       try{this.#removeSnapshot();}
-      catch{this.#retryLater();return;}
+      catch{this.#flush(!event);this.#retryLater();return;}
       this.#batch=undefined;
     }
     this.#flush(!event);
@@ -340,7 +363,7 @@ export class HistoryStore {
     }
   }
 
-  #flush(prune:boolean){
+  #flush(prune:boolean,direct?:Batch){
     clearTimeout(this.#retry);
     this.#retry=undefined;
     try{
@@ -351,6 +374,14 @@ export class HistoryStore {
         const cutoff=Date.now()-this.#retention;
         const previous=this.#checkpoint();
         const rows=this.#journal.prepare("SELECT seq,kind,at,payload FROM pending WHERE seq>? ORDER BY seq").all(previous) as Pending[];
+        applied=rows.at(-1)?.seq??previous;
+        if(direct){
+          const id="direct:"+direct.id;
+          const committed=Math.max(this.#journalReceipt(),this.#checkpoint(id));
+          rows.push(...direct.rows.filter(row=>row.seq>committed));
+          this.#db.exec("DELETE FROM betterway_history_checkpoint WHERE id LIKE 'direct:%'");
+          this.#saveCheckpoint!.run(id,Math.max(committed,direct.rows.at(-1)!.seq));
+        }
         const touched=new Set<Kind>(prune?kinds:[]);
         for(const row of rows){
           if(!kinds.includes(row.kind))throw new Error("Invalid history kind");
@@ -365,14 +396,17 @@ export class HistoryStore {
           table.trim.run(this.#limits[kind]-1);
         }
         // A crash after COMMIT but before journal cleanup cannot duplicate events.
-        applied=rows.at(-1)?.seq??previous;
         if(applied>previous)this.#saveCheckpoint!.run(this.#id!,applied);
       });
+      if(direct){
+        this.#saved=direct;
+        return;
+      }
       if(applied)this.#journal.prepare("DELETE FROM pending WHERE seq<=?").run(applied);
-      if(!this.#reserveReady)this.#prepareReserve();
+      if(this.#reserveReady)this.#reserve.resize();
       if(!this.#failed)for(const restore of this.#restore.splice(0))restore();
-      this.degraded=this.#failed||!this.#reserveReady;
-      if(!this.#reserveReady)this.#retryLater();
+      this.degraded=this.#failed||!this.#reserveReady||!!this.#batch;
+      if(!this.#reserveReady||this.#batch)this.#retryLater();
     }catch{
       this.#tables.clear();
       this.#readCheckpoint=undefined;

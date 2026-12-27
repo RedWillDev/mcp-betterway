@@ -42,6 +42,14 @@ export class HistoryReserve {
   }
 
   get active(){return this.#generation!==0;}
+  get needsResize(){return this.#size!==this.#target;}
+
+  retryAllocation(){
+    // Never overwrite an unreadable reserve that could contain an older batch.
+    if(lstatSync(this.#file,{throwIfNoEntry:false}))return false;
+    this.#allocate();
+    return true;
+  }
 
   prepare():string|undefined{
     const stat=lstatSync(this.#file,{throwIfNoEntry:false});
@@ -49,7 +57,7 @@ export class HistoryReserve {
       this.#allocate();
       return;
     }
-    if(!stat.isFile())throw new Error("Invalid history reserve");
+    if(!stat.isFile())throw Object.assign(new Error("Invalid history reserve"),{code:"EACCES"});
     const fd=openSync(this.#file,"r");
     let latest:string|undefined;
     try{
@@ -71,8 +79,11 @@ export class HistoryReserve {
         latest=payload.toString("utf8");
       }
     }finally{closeSync(fd);}
-    if(!this.active&&this.#size!==this.#target)this.#allocate();
     return latest;
+  }
+
+  resize(){
+    if(!this.active&&this.needsResize)this.#allocate();
   }
 
   #allocate(){
@@ -124,7 +135,7 @@ export class HistoryReserve {
   }
 
   clear(){
-    if(!this.active&&this.#size===this.#target)return;
+    if(!this.active)return;
     const fd=openSync(this.#file,"r+");
     try{
       for(const slot of [(this.#generation+1)%2,this.#generation%2]){
@@ -134,6 +145,5 @@ export class HistoryReserve {
       this.#lengths=[0,0];
       this.#generation=0;
     }finally{closeSync(fd);}
-    if(this.#size!==this.#target)this.#allocate();
   }
 }

@@ -1,4 +1,10 @@
-# MCP Betterway — v1.5.5
+# MCP Betterway — v1.5.6
+
+- Une allocation de réserve refusée est réessayée sans bloquer l’historique. Une réécriture impossible permet de revenir au fichier de secours ordinaire.
+- Si les deux fichiers échouent, Betterway peut enregistrer les événements dans la base principale lorsque le journal reste lisible. Les points de reprise évitent les doublons après redémarrage.
+- Un échec du nettoyage de la réserve ne bloque plus le transfert du journal vers l’historique. Voir le [guide opérateur](https://github.com/RedWillDev/mcp-betterway/blob/v1.5.6/docs/oauth-history.md).
+
+## v1.5.5
 
 - Betterway préalloue une réserve pour l’historique SQLite. En cas de disque plein ou de quota atteint, il écrit dans deux emplacements alternés et vérifie l’intégrité de la dernière copie au redémarrage.
 - La CI vérifie la récupération de 42 événements après SIGKILL sur un volume sans bloc libre, puis leur transfert sans doublon après libération d’espace.

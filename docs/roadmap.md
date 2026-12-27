@@ -79,6 +79,12 @@ Le MVP, les outils universels, le prototype Code Mode expérimental et l'adminis
 
 **Avancement :** dashboard local authentifié, historique expurgé et métriques HTTP/outil/profil, coûts estimés réglables, recommandations manuelles, expiration des identifiants et incidents upstream avec récupération. Tests Chromium et charge reproductible de 1 000 appels sur 1 000 outils, optimisations mesurées de FTS et de résolution des alias. Voir [guide opérateur](administration.md).
 
+## v1.5.6 — Reprise en cas d’indisponibilité de la réserve
+
+- [x] Réessayer l’allocation indépendamment du journal et reprendre depuis le fichier de secours ou la base principale.
+- [x] Vérifier la reprise après réécriture interrompue, l’échec du nettoyage et la continuité des numéros d’événement après redémarrage.
+- Publication après validation de la CI. Périmètre fonctionnel identique à la v1.5.5.
+
 ## v1.5.5 — Réserve disque pour la reprise
 
 - [x] Préallouer deux emplacements pour l’historique lorsque le stockage SQLite est activé. Vérifier la dernière copie valide après une écriture interrompue.
