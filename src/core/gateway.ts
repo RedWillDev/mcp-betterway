@@ -47,6 +47,7 @@ export class Gateway {
   #profile: string;
   #approval?: ApprovalQueue;
   #audit?: AuditSink;
+  #canDispatch?:()=>boolean;
   #maxCalls: number;
   #windowMs: number;
   #clock: ()=>number;
@@ -58,7 +59,7 @@ export class Gateway {
     content?:ProfileContent; telemetry?:Telemetry;
     adapters: ReadonlyMap<string, ToolAdapter>; validate: ArgumentValidator;
     maxConcurrent?: number; timeoutMs?: number; profile?:string; approvals?:ApprovalQueue;
-    audit?:AuditSink; maxCalls?:number; windowMs?:number; clock?:()=>number }) {
+    audit?:AuditSink; canDispatch?:()=>boolean; maxCalls?:number; windowMs?:number; clock?:()=>number }) {
     this.#registry = options.registry;
     this.content=options.content;
     this.telemetry=options.telemetry;
@@ -71,6 +72,7 @@ export class Gateway {
     this.#profile=options.profile??"local";
     this.#approval=options.approvals;
     this.#audit=options.audit;
+    this.#canDispatch=options.canDispatch;
     this.#maxCalls=options.maxCalls??120;
     this.#windowMs=options.windowMs??60_000;
     this.#clock=options.clock??Date.now;
@@ -157,6 +159,8 @@ export class Gateway {
     const now=this.#clock();
     if(!this.#quota.available(now))throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");
     if (this.#active >= this.#maxConcurrent) throw new GatewayError("BUSY", "Too many active calls");
+    // Refuse before consuming an approval or quota while the audit backlog is volatile.
+    if(this.#canDispatch?.()===false)throw new GatewayError("BUSY","History storage temporarily unavailable");
     // A grant's effect is administrator-defined, never accepted from upstream tool annotations.
     authorize?.();
     if(!this.#quota.record(now))throw new GatewayError("RATE_LIMIT","Profile call quota exhausted");

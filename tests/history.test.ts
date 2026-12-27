@@ -441,6 +441,74 @@ for(const target of ["history","journal","both"]){
   }
 }
 
+test("a complete storage outage stops dispatch until the volatile backlog is saved",{timeout:20000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-outage-")),file=join(dir,"history.sqlite");
+  const cfg=parseConfig({
+    servers:{alpha:{transport:"stdio",command:process.execPath,args:["src/fixtures/upstream.ts","alpha"]}},
+    tools:[{id:"alpha:echo",groups:["read"],effect:"read"}],
+    profiles:{reader:{groups:["read"]}},
+    administration:{historyFile:file,maxEvents:3,maxIncidents:2,retentionMs:60000},
+  });
+  const runtime=new Runtime(cfg);
+  const primary=new DatabaseSync(file),journal=new DatabaseSync(file+".pending.sqlite");
+  try{
+    await runtime.start();
+    const gateway=runtime.gateway("reader");
+    const call=()=>gateway.callTool("alpha:echo",{text:"test"});
+    await call();
+    primary.exec("BEGIN IMMEDIATE");
+    journal.exec("BEGIN IMMEDIATE");
+    const fail=()=>{throw Object.assign(new Error("Full"),{code:"ENOSPC"});};
+    const normal=t.mock.method(fs,"writeFileSync",fail);
+    const reserve=t.mock.method(fs,"writeSync",fail);
+    syncBuiltinESMExports();
+    try{
+      await call();
+      for(let i=0;i<8;i++)await assert.rejects(call(),{code:"BUSY"});
+      assert.equal(runtime.adminOverview().history,"degraded");
+      assert.equal(runtime.audit.list().length,2);
+      assert.equal(runtime.audit.list().filter(row=>row.dispatched).length,2);
+    }finally{normal.mock.restore();reserve.mock.restore();syncBuiltinESMExports();}
+    journal.exec("ROLLBACK");
+    primary.exec("ROLLBACK");
+    for(let i=0;i<50&&runtime.adminOverview().history==="degraded";i++)await delay(100);
+    assert.equal(runtime.adminOverview().history,"sqlite");
+    await call();
+  }finally{journal.close();primary.close();await runtime.close();}
+  const restored=new Runtime(cfg);
+  try{assert.equal(restored.audit.list().filter(row=>row.dispatched).length,3);}
+  finally{await restored.close();rmSync(dir,{recursive:true});}
+});
+
+test("a crash with all writes refused leaves the last committed events intact",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"betterway-no-write-")),file=join(dir,"history.sqlite");
+  const initial=new HistoryStore(file,defaultAdministration);
+  initial.append("http",{timestamp:Date.now(),durationMs:1,surface:"native",status:200});
+  initial.close();
+  const primary=new DatabaseSync(file),journal=new DatabaseSync(file+".pending.sqlite");
+  try{
+    primary.exec("BEGIN IMMEDIATE");
+    journal.exec("BEGIN IMMEDIATE");
+    const child=spawnSync(process.execPath,["--input-type=module","-e",`
+      import fs from "node:fs";
+      import {syncBuiltinESMExports} from "node:module";
+      import {HistoryStore} from "./src/core/history.ts";
+      import {defaultAdministration} from "./src/config.ts";
+      const store=new HistoryStore(process.argv[1],defaultAdministration);
+      fs.writeSync=fs.writeFileSync=()=>{throw Object.assign(new Error("Full"),{code:"ENOSPC"});};
+      syncBuiltinESMExports();
+      store.append("http",{timestamp:Date.now(),durationMs:2,surface:"native",status:200});
+      process.exit(store.blocked?0:1);
+    `,file],{encoding:"utf8",timeout:8000});
+    assert.equal(child.status,0,child.stderr);
+    journal.exec("ROLLBACK");
+    primary.exec("ROLLBACK");
+    const restored=new HistoryStore(file,defaultAdministration);
+    try{assert.deepEqual(restored.load("http",()=>{}).map(e=>e.durationMs),[1]);}
+    finally{restored.close();}
+  }finally{journal.close();primary.close();rmSync(dir,{recursive:true});}
+});
+
 test("SQLite history survives restart, enforces caps and stays operator-only",{timeout:20000},async()=>{
   const dir=mkdtempSync(join(tmpdir(),"betterway-history-")),file=join(dir,"history.sqlite");
   const cfg=parseConfig({

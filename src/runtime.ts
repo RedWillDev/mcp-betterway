@@ -78,6 +78,7 @@ export class Runtime {
         maxConcurrent: p.maxConcurrent,
         approvals: enableApprovals ? this.approvals : undefined,
         audit,
+        canDispatch:()=>!this.#history?.blocked,
       });
       this.#gateways.set(profile, gateway);
       if (config.webSearch)

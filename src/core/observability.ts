@@ -158,6 +158,7 @@ export class HttpMetrics {
     this.#clock = clock;
   }
   record(surface: HttpSurface, status: number, durationMs: number) {
+    if(this.#history?.blocked&&this.#events.length>=this.#max)return;
     this.#events.push({
       surface,
       status,

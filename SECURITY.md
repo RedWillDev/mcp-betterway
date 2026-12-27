@@ -1,6 +1,6 @@
 # Sécurité de MCP Betterway
 
-La version 1.0.x prend en charge les installations locales avec une configuration opérateur de confiance. Les surfaces HTTP écoutent uniquement sur loopback et imposent l'authentification des profils et de l'opérateur. Les commandes stdio upstream configurées par l'opérateur sont des exécutables de confiance.
+Les versions 1.5.x prennent en charge les installations locales avec une configuration opérateur de confiance. Les surfaces HTTP écoutent uniquement sur loopback et imposent l'authentification des profils et de l'opérateur. Les commandes stdio upstream configurées par l'opérateur sont des exécutables de confiance.
 
 Le Code Mode est expérimental et désactivé par défaut. Il doit utiliser l'image isolée construite depuis le Dockerfile du dépôt. La revue indépendante requise avant une ouverture publique ou des tenants à faible confiance reste distincte de l'audit interne de la release.
 

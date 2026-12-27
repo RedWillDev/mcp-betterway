@@ -25,6 +25,8 @@ export class AuditLog {
     if(history)this.#events=history.load("audit",rows=>{this.#events=rows;});
   }
   record:AuditSink=(event)=>{
+    // Repeated refusals during an outage must not displace dispatched calls.
+    if(this.#history?.blocked&&event.outcome==="BUSY"&&!event.dispatched)return;
     this.#events.push({timestamp:this.#clock(),profile:event.profile,toolId:event.toolId,outcome:event.outcome,durationMs:event.durationMs,...(event.dispatched===undefined?{}:{dispatched:event.dispatched}),...(event.estimatedCostMicrosUsd===undefined?{}:{estimatedCostMicrosUsd:event.estimatedCostMicrosUsd})});
     if(this.#events.length>this.#limit)this.#events.shift();
     this.#history?.append("audit",this.#events.at(-1)!);
